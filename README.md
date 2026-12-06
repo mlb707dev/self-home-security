@@ -74,7 +74,7 @@ Every brand and model behaves differently, and plugins change over time. Before 
 ## Quick start (macOS)
 
 ```bash
-git clone https://github.com/mlb707dev/self-home-security.git && cd self-home-security
+git clone https://github.com/mlb707dev/self-led-home-security-system.git && cd self-led-home-security-system
 sudo bash scripts/admin-setup.sh     # always-on power profile, quiet system, firewall
 bash scripts/install-scrypted.sh     # private Node 22 + Scrypted, no Homebrew needed
 bash scripts/install-agents.sh       # start Scrypted + event logger in the background

@@ -19,7 +19,7 @@ const http = require('http');
 const { spawnSync } = require('child_process');
 
 const HOME = os.homedir();
-const REPO = process.env.HOMECAM_REPO || 'mlb707dev/self-home-security';
+const REPO = process.env.HOMECAM_REPO || 'mlb707dev/self-led-home-security-system';
 const BRANCH = process.env.HOMECAM_BRANCH || 'main';
 const LIVE = path.join(HOME, 'homecam', 'dashboard');
 const PREV = path.join(HOME, 'homecam', 'dashboard-prev');

@@ -15,7 +15,7 @@ const path = require('path');
 const DIR = process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam');
 const FILE = path.join(DIR, 'around.json');
 const INBOX = path.join(DIR, 'around-inbox.json');
-const UA = 'self-home-security-dashboard (personal home use)';
+const UA = 'self-led-home-security-dashboard (personal home use)';
 const TTL = 10 * 60e3;
 let cache = { at: 0, data: null }, pending = null, gen = 0;   // gen: bumped on every change, so an older fetch never overwrites it
 
