@@ -422,7 +422,7 @@ function querySummary(n) {
 function filterBar(withSearch) {
   return `<div class="bar">
     ${[['all','All'],['person','👤 People'],['vehicle','🚗 Vehicles'],['animal','🐾 Animals'],['doorbell','🔔 Doorbell']].map(([t, l]) => `<button class="chip ${S.type === t ? 'on' : ''}" data-type="${t}">${l}</button>`).join('')}
-    ${withSearch ? `<input type="search" id="q" placeholder="Search: people last 24 hrs, garage yesterday…" value="${esc(S.q)}">` : ''}</div>`;
+    ${withSearch ? `<input type="search" id="q" placeholder="Search: people last 24 hrs, doorbell today…" value="${esc(S.q)}">` : ''}</div>`;
 }
 
 function renderHome() {
