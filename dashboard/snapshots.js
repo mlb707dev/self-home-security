@@ -25,7 +25,12 @@ async function connect() {
     try { password = fs.readFileSync(CRED, 'utf8').trim(); } catch { throw new Error('no dashboard credential file'); }
     process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'; // local self-signed Scrypted cert on 127.0.0.1 only
     const { connectScryptedClient } = require('@scrypted/client');
-    const c = await connectScryptedClient({ baseUrl: BASE, pluginId: '@scrypted/core', username: USER, password });
+    // The client library prints its sign-in result, session token included: keep that out of the logs.
+    const quiet = ['log', 'info', 'warn'].map(k => [k, console[k]]);
+    for (const [k] of quiet) console[k] = () => {};
+    let c;
+    try { c = await connectScryptedClient({ baseUrl: BASE, pluginId: '@scrypted/core', username: USER, password }); }
+    finally { for (const [k, f] of quiet) console[k] = f; }
     c.onClose = () => { client = null; };
     client = c; lastError = null;
     return c;
