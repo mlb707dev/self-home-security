@@ -1192,6 +1192,7 @@ function codecsFrom(buf) {
   if (find('mp4a') >= 0) c.push('mp4a.40.2');
   return `video/mp4; codecs="${c.join(', ')}"`;
 }
+const LIVE_CUSHION = 1.0;   // seconds behind the newest frame
 async function playDirect(v, id, msg, onDrop) {
   const MS = window.ManagedMediaSource || window.MediaSource;
   if (!MS || !window.ReadableStream) return false;
@@ -1213,19 +1214,21 @@ async function playDirect(v, id, msg, onDrop) {
     if (!v.buffered.length) return;
     const end = v.buffered.end(v.buffered.length - 1);
     const behind = end - v.currentTime;
-    if (behind > 1.5) v.currentTime = end - 0.3;          // fell behind: jump to now
-    else v.playbackRate = behind > 0.6 ? 1.15 : 1;        // small drift: catch up smoothly
+    // Video from a cloud camera arrives in bursts. Playing about a second behind the newest
+    // frame absorbs them: steady motion instead of freeze-then-jump.
+    if (behind > 3) v.currentTime = end - LIVE_CUSHION;          // far behind (tab was asleep): jump
+    else v.playbackRate = behind > LIVE_CUSHION + 0.6 ? 1.08 : behind < LIVE_CUSHION - 0.5 ? 0.97 : 1;
     kick();
     if (v.currentTime !== lastT) { lastT = v.currentTime; stuckSince = 0; }
     else if (!stuckSince) stuckSince = Date.now();
     else if (Date.now() - stuckSince > 2500) {            // picture frozen with data waiting
-      if (behind > 0.4) { v.currentTime = end - 0.2; kick(); }
+      if (behind > LIVE_CUSHION + 0.3) { v.currentTime = end - LIVE_CUSHION; kick(); }
       if (Date.now() - stuckSince > 6000) return drop('frozen');
     }
     if (sb && !sb.updating && v.currentTime - v.buffered.start(0) > 20) { try { sb.remove(0, v.currentTime - 10); } catch {} }
   }, 250);
   ctl.signal.addEventListener('abort', () => clearInterval(chase));
-  v.addEventListener('playing', () => { if (v.buffered.length) { const end = v.buffered.end(v.buffered.length - 1); if (end - v.currentTime > 0.8) v.currentTime = end - 0.3; } }, { once:true });
+  v.addEventListener('playing', () => { if (v.buffered.length) { const end = v.buffered.end(v.buffered.length - 1); if (end - v.currentTime > LIVE_CUSHION + 0.5) v.currentTime = end - LIVE_CUSHION; } }, { once:true });
   v.addEventListener('canplay', kick);
   (async () => {
     try {

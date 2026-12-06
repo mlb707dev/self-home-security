@@ -169,4 +169,9 @@ async function pipe(connect, id, res, onEnd) {
   if (res.socket) res.socket.once('end', leave);
 }
 
-module.exports = { file, pipe, warm, stop, active: () => [...sessions.keys()], warmed: () => [...pool.keys()] };
+// Cameras whose video is flowing right now (or stopped in the last few seconds).
+const lastRun = new Map();
+setInterval(() => { for (const id of [...pool.keys(), ...sessions.keys()]) lastRun.set(id, Date.now()); }, 1000);
+const streaming = id => pool.has(id) || sessions.has(id) || Date.now() - (lastRun.get(id) || 0) < 10e3;
+
+module.exports = { file, pipe, warm, stop, streaming, active: () => [...sessions.keys()], warmed: () => [...pool.keys()] };

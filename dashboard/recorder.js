@@ -162,4 +162,4 @@ async function trigger(name, kind) {
   const rec = active.get(dev.id); if (rec) rec.motion = false;
 }
 
-module.exports = { start, status, trigger };
+module.exports = { start, status, trigger, recording: () => [...active.keys()] };
