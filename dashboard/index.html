@@ -614,7 +614,7 @@ function fullScreen(v) {
 
 function render() {
   paintSirenSlot();
-  try { if (S.view === 'people' && isAdmin()) return renderPeople(); if (S.view === 'around') return renderAround(); if (S.view === 'camsets' && isAdmin()) return renderCamSets(); if (S.view === 'camset' && isAdmin()) return renderCamSet(); if (editing()) return renderCustomize(); const r = route(); r ? renderCam(r) : renderHome(); }
+  try { if (S.view === 'people' && isAdmin()) return renderPeople(); if (S.view === 'around') return renderAround(); if (S.view === 'notify') return renderNotify(); if (S.view === 'camsets' && isAdmin()) return renderCamSets(); if (S.view === 'camset' && isAdmin()) return renderCamSet(); if (editing()) return renderCustomize(); const r = route(); r ? renderCam(r) : renderHome(); }
   catch (e) {
     reportError('render: ' + (e.stack || e.message) + ' hash=' + location.hash);
     $('app').innerHTML = `<a class="back" id="back">‹ Back</a><div class="warn">Something went wrong showing this screen. It has been reported. (${esc(e.message)})</div>`;
@@ -632,6 +632,7 @@ function openMenu() {
   dr.innerHTML = `<h3>Menu <button class="btn" id="mclose" aria-label="Close">✕</button></h3>
     ${item('home', '📷', 'Cameras')}
     ${item('around', '🏘️', 'Around you', 'Local alerts and safety news')}
+    ${item('notify', '🔔', 'Notifications', 'Alerts on this phone\'s lock screen')}
     ${admin ? `<div class="msec">Settings</div>
     ${item('camsets', '🎛️', 'Camera settings', 'Zones, sensitivity, what shows up')}
     ${item('people', '👥', 'People', 'Who can open this app')}
@@ -643,6 +644,7 @@ function openMenu() {
   dr.querySelectorAll('[data-mi]').forEach(b => b.onclick = () => {
     const w = b.dataset.mi; closeMenu();
     if (w === 'around') openAround();
+    else if (w === 'notify') openNotify();
     else if (w === 'home') { S.edit = false; S.view = null; if (location.hash) go(null); else render(); }
     else if (w === 'camsets') { S.edit = false; S.view = 'camsets'; window.scrollTo(0, 0); loadCamSettings().then(render); }
     else if (w === 'people') openPeople();
@@ -748,6 +750,67 @@ function wireAroundSetup(A) {
     if (!/^https?:\/\/\S+$/i.test(url)) { $('afurl').focus(); return; }
     aroundSave({ ...base(), feeds:[...A.feeds, { name, url }] }, '✅ Feed added. If nothing new appears, check the address is an RSS feed.');
   };
+}
+
+// ---- lock-screen notifications (Web Push) ----
+const PUSH_KINDS = [['doorbell', '🔔 Doorbell presses'], ['person', '👤 People'], ['vehicle', '🚗 Moving vehicles'], ['animal', '🐾 Animals'],
+  ['motion', '🏃 Any motion', 'Can be a lot. Follows each camera\'s "plain motion" setting.'], ['around', '🏘️ Local alerts', 'Weather and emergency alerts, and forwarded alert texts']];
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const pushPost = async (what, body) => { const r = await fetch('/api/push/' + what, { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || (j.errors && j.errors[0]) || 'failed'); return j; };
+// The service worker, or null if it is not running within a few seconds (never hang a screen on it).
+async function swReg() {
+  try { await navigator.serviceWorker.register('/sw.js'); } catch { return null; }
+  return Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 4000))]);
+}
+async function pushState() {
+  const st = { supported: 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window, permission: window.Notification ? Notification.permission : 'unsupported', sub: null, prefs: null };
+  if (!st.supported) return st;
+  const reg = await swReg();
+  if (!reg) { st.supported = false; st.noWorker = true; return st; }
+  try { st.sub = await reg.pushManager.getSubscription(); } catch {}
+  if (st.sub) { try { st.prefs = (await pushPost('status', { endpoint: st.sub.endpoint })).prefs; } catch {} }
+  return st;
+}
+async function openNotify() { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'notify'; S.nMsg = ''; window.scrollTo(0, 0); S.push = await pushState(); render(); }
+function renderNotify() {
+  const P = S.push || {};
+  let body;
+  if (!P.supported && isIOS() && !isStandalone()) body = `<div class="note">On iPhone, notifications work once this app is on your home screen:
+      <ol style="margin:8px 0 0 18px;padding:0"><li>Tap <b>Share</b> → <b>Add to Home Screen</b>.</li><li>Open the app from the new icon.</li><li>Come back here (☰ → Notifications).</li></ol></div>`;
+  else if (!P.supported) body = '<div class="warn">This browser can\'t receive notifications. On iPhone, update to iOS 16.4 or newer and open the app from the home screen icon.</div>';
+  else if (P.permission === 'denied') body = `<div class="warn">Notifications are blocked for this app. ${isIOS() ? 'Open iPhone <b>Settings</b> → <b>Notifications</b> → <b>' + esc(document.title.replace(/^🔴 LIVE · /, '') || 'Home Security') + '</b> and allow them' : 'Allow notifications for this site in your browser settings'}, then come back.</div>`;
+  else if (!P.sub || !P.prefs) body = `<div class="note">Get doorbell presses, people at your cameras and local alerts on this phone's lock screen, even when the app is closed.</div>
+      <button class="big-btn" id="pon" style="background:var(--blue);color:#fff">🔔 Turn on notifications</button>`;
+  else body = `<h2 class="sec">Send me</h2>
+      ${PUSH_KINDS.map(([k, t, sub]) => `<div class="setrow"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><button class="switch ${P.prefs[k] ? 'on' : ''}" data-pk="${k}" aria-label="${t}"></button></div>`).join('')}
+      <div class="note">People, vehicles and animals arrive once a clip has been checked on the home computer (usually within a minute or two) and follow each camera's zones and settings. Doorbell presses arrive within seconds.</div>
+      <div class="ctlrow"><button class="chip primary" id="ptest">Send a test</button><button class="chip" id="poff">Turn off on this phone</button></div>`;
+  $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec">Notifications on this device</h2>${body}<div id="nmsg">${S.nMsg ? `<div class="note">${esc(S.nMsg)}</div>` : ''}</div>`;
+  $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
+  const msg = t => { S.nMsg = t; const m = $('nmsg'); if (m) m.innerHTML = `<div class="note">${esc(t)}</div>`; };
+  const on = $('pon');
+  if (on) on.onclick = async () => {
+    on.disabled = true; on.textContent = 'Asking…';
+    try {
+      const perm = await Notification.requestPermission();   // must come straight from the tap
+      if (perm !== 'granted') { S.push = await pushState(); return render(); }
+      const reg = await swReg();
+      if (!reg) throw new Error('the notification helper did not start; reload the app and try again');
+      const { publicKey } = await (await fetch('/api/push/key', { cache:'no-store' })).json();
+      const key = Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+      const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:key });
+      await pushPost('subscribe', { sub:sub.toJSON() });
+      S.push = await pushState(); S.nMsg = '✅ Notifications are on. Tap "Send a test" to check.';
+    } catch (e) { S.nMsg = 'Could not turn on notifications: ' + e.message; }
+    render();
+  };
+  document.querySelectorAll('[data-pk]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.pk, v = !P.prefs[k];
+    try { P.prefs = (await pushPost('prefs', { endpoint:P.sub.endpoint, prefs:{ [k]:v } })).prefs; b.classList.toggle('on', P.prefs[k]); } catch (e) { msg('Not saved: ' + e.message); }
+  });
+  const t = $('ptest'); if (t) t.onclick = async () => { t.disabled = true; try { await pushPost('test', { endpoint:P.sub.endpoint }); msg('Sent. It should appear in a few seconds.'); } catch (e) { msg('Test failed: ' + e.message); } t.disabled = false; };
+  const off = $('poff'); if (off) off.onclick = async () => { try { await pushPost('unsubscribe', { endpoint:P.sub.endpoint }); await P.sub.unsubscribe(); } catch {} S.push = await pushState(); S.nMsg = 'Notifications are off on this phone.'; render(); };
 }
 
 // ---- per-camera settings ----
@@ -1251,7 +1314,9 @@ async function load() {
   } catch { $('dot').className = 'dot off'; $('st').textContent = 'Offline'; }
 }
 
-window.addEventListener("hashchange", () => { stopTalk(); stopLiveStream(); S.edit = false; S.view = null; S.liveOn = null; S.liveOff = null; S.shown = 60; S.type = 'all'; window.scrollTo(0, 0); S.snapAt = Date.now(); restart(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+function hashView() { if (location.hash === '#/around') { history.replaceState(null, '', location.pathname); openAround(); return true; } return false; }
+window.addEventListener("hashchange", () => { if (hashView()) return; stopTalk(); stopLiveStream(); S.edit = false; S.view = null; S.liveOn = null; S.liveOff = null; S.shown = 60; S.type = 'all'; window.scrollTo(0, 0); S.snapAt = Date.now(); restart(); });
 let t1, t2;
 function start() {
   load();
@@ -1301,6 +1366,7 @@ $('menu').onclick = openMenu;
 })();
 if (location.hash === '#/customize') history.replaceState(null, '', location.pathname);
 start();
+hashView();
 </script>
 </body>
 </html>

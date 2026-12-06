@@ -147,6 +147,7 @@ let live = null;
 try { live = require('./snapshots'); } catch { /* @scrypted/client not installed: timeline only */ }
 const camsettings = require('./camsettings');
 const around = require('./around');
+const push = require('./push');
 let labeler = null, livestream = null, talk = null;
 if (live) { try { livestream = require('./livestream'); talk = require('./talk'); } catch {} }
 if (live && process.env.HOMECAM_LABELS !== '0') { try { labeler = require('./labeler'); if (process.env.HOMECAM_LABELS !== 'readonly') labeler.start(live.connect); } catch (e) { console.log('labeler off:', e.message); } }
@@ -277,6 +278,10 @@ http.createServer(async (req, res) => {
   if (ICONS.has(icon)) {
     res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
     return fs.createReadStream(iconPath(icon)).pipe(res);
+  }
+  if (url.pathname === '/sw.js') {
+    res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', 'service-worker-allowed': '/' });
+    return fs.createReadStream(path.join(__dirname, 'sw.js')).pipe(res);
   }
   if (url.pathname === '/manifest.webmanifest') {
     const b = brand();
@@ -487,8 +492,27 @@ http.createServer(async (req, res) => {
     return req.on('end', () => {
       let j = {};
       try { j = (req.headers['content-type'] || '').includes('json') ? JSON.parse(body) : { text: body }; } catch { j = { text: body }; }
-      try { const r = around.addText(j.text || j.message || j.body, j.from || j.sender, me.name); console.log(new Date().toISOString(), 'alert text received via', me.name); json(res, 200, r); }
+      try { const r = around.addText(j.text || j.message || j.body, j.from || j.sender, me.name);
+        if (r.saved) notify('around', { title: '💬 ' + (j.from ? 'Alert text from ' + String(j.from).slice(0, 20) : 'Alert text'), body: String(j.text || j.message || j.body || '').slice(0, 180), url: '/#/around', tag: 'text' }, 'text', 0); console.log(new Date().toISOString(), 'alert text received via', me.name); json(res, 200, r); }
       catch (e) { json(res, 400, { error: String(e.message || e) }); }
+    });
+  }
+  if (url.pathname.startsWith('/api/push/')) {
+    if (url.pathname === '/api/push/key') return json(res, 200, { publicKey: push.publicKey(), kinds: push.KINDS, defaults: push.DEFAULT_PREFS });
+    if (req.method !== 'POST' || !(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 400, { error: 'bad request' });
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 6000) req.destroy(); });
+    return req.on('end', async () => {
+      let j; try { j = JSON.parse(body); } catch { return json(res, 400, { error: 'bad json' }); }
+      const ep = j.sub ? j.sub.endpoint : j.endpoint;
+      try {
+        if (url.pathname === '/api/push/subscribe') { const r = push.subscribe(j.sub, j.prefs, me.name, req.headers['user-agent']); console.log(new Date().toISOString(), 'notifications on for', me.name); return json(res, 200, r); }
+        if (url.pathname === '/api/push/status') return json(res, 200, push.find(String(ep || '')) || { prefs: null });
+        if (url.pathname === '/api/push/prefs') { const p = push.update(String(ep || ''), j.prefs || {}); return p ? json(res, 200, { prefs: p }) : json(res, 404, { error: 'not subscribed' }); }
+        if (url.pathname === '/api/push/unsubscribe') { push.remove(String(ep || '')); console.log(new Date().toISOString(), 'notifications off for', me.name); return json(res, 200, { ok: true }); }
+        if (url.pathname === '/api/push/test') { const r = await push.send('test', { title: '✅ Notifications work', body: 'This phone will get the alerts you chose.', url: '/', tag: 'test' }, pushContact(), String(ep || '')); return json(res, r.sent ? 200 : 502, r); }
+      } catch (e) { return json(res, 400, { error: String(e.message || e).slice(0, 120) }); }
+      json(res, 404, { error: 'not found' });
     });
   }
   if (url.pathname === '/api/around/config') {
@@ -586,3 +610,54 @@ http.createServer(async (req, res) => {
   }
   res.writeHead(404); res.end('not found');
 }).listen(PORT, BIND, () => console.log(`dashboard on ${BIND}:${PORT}, reading ${LOG}`));
+
+// ---- notifications: decide what is worth a buzz ----
+// Only events that happen after the dashboard starts; each camera has a short cool-down per kind,
+// and each camera's own settings (zones, sensitivity, "show") apply before anything is sent.
+const pushContact = () => (selfDNS ? 'https://' + selfDNS : undefined);
+const NOTE = { started: Date.now(), seen: new Set(), cool: new Map(), aroundReady: false };
+function notify(kind, msg, coolKey, coolMs) {
+  if (Date.now() - (NOTE.cool.get(coolKey) || 0) < coolMs) return;
+  NOTE.cool.set(coolKey, Date.now());
+  push.send(kind, msg, pushContact())
+    .then(r => { if (r.sent || r.errors.length || r.gone) console.log(new Date().toISOString(), 'push', kind, `${r.sent} sent`, r.gone ? r.gone + ' gone' : '', r.errors[0] || ''); })
+    .catch(e => console.log(new Date().toISOString(), 'push failed', String(e.message || e).slice(0, 120)));
+}
+const seenOnce = k => { if (NOTE.seen.has(k)) return false; NOTE.seen.add(k); if (NOTE.seen.size > 3000) NOTE.seen = new Set([...NOTE.seen].slice(-1500)); return true; };
+const camUrl = c => '/#/cam/' + encodeURIComponent(c);
+// fast: doorbell presses and plain motion, straight from the alert log
+setInterval(() => {
+  if (!push.count()) return;
+  for (const e of parse().events) {
+    if (e.start < NOTE.started - 2e3 || Date.now() - e.start > 120e3) continue;
+    if (e.type === 'doorbell' && seenOnce('d|' + e.camera + '|' + e.start))
+      notify('doorbell', { title: '🔔 Doorbell', body: `Someone is at ${e.camera}`, url: camUrl(e.camera), tag: 'door' }, 'door|' + e.camera, 20e3);
+    if (e.type === 'motion' && camsettings.get(e.camera).show.motion && seenOnce('m|' + e.camera + '|' + e.start))
+      notify('motion', { title: '🏃 Motion', body: `Motion at ${e.camera}`, url: camUrl(e.camera), tag: 'motion' }, 'motion|' + e.camera, 5 * 60e3);
+  }
+}, 3000);
+// slower: people / vehicles / animals once a clip has been checked on this computer
+const NAMES = { person: ['👤', 'Person'], vehicle: ['🚗', 'Vehicle'], animal: ['🐾', 'Animal'] };
+setInterval(() => {
+  if (!push.count() || !labeler) return;
+  for (const e of merged().events) {
+    if (e.start < NOTE.started - 60e3 || Date.now() - e.start > 20 * 60e3) continue;
+    for (const k of Object.keys(e.labels || {})) {
+      if (!NAMES[k] || !seenOnce(k + '|' + e.camera + '|' + e.start)) continue;
+      const mins = Math.round((Date.now() - e.start) / 60e3);
+      notify(k, { title: `${NAMES[k][0]} ${NAMES[k][1]} at ${e.camera}`, body: mins >= 1 ? `${mins} min ago · tap to see the clip` : 'Just now · tap to see the clip', url: camUrl(e.camera), tag: k }, k + '|' + e.camera, 2 * 60e3);
+    }
+  }
+}, 15000);
+// local weather and emergency alerts (texts are sent the moment they arrive)
+setInterval(async () => {
+  if (!push.count()) return;
+  try {
+    const d = await around.feed();
+    for (const i of d.items.filter(i => i.kind === 'alert')) {
+      if (!seenOnce('a|' + i.title) || !NOTE.aroundReady) continue;
+      notify('around', { title: '⚠️ ' + i.title.slice(0, 80), body: (i.detail || i.source || '').slice(0, 160), url: '/#/around', tag: 'alert' }, 'alert|' + i.title, 0);
+    }
+    NOTE.aroundReady = true;   // alerts already active at start-up are not re-sent
+  } catch {}
+}, 5 * 60e3);
