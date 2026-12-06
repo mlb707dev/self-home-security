@@ -604,7 +604,10 @@ http.createServer(async (req, res) => {
       return { lastEvent: c.lastEvent || null, motion: !!c.motion,
                last24h: events.filter(e => e.camera === name && e.start >= dayAgo).length };
     };
-    const finish = (list, linked, error) => json(res, 200, { linked, error, devices: list });
+    // v = the installed version, so a page left open notices an update and reloads itself
+    let v = null;
+    try { v = (JSON.parse(fs.readFileSync(path.join(HOME, 'homecam', 'autodeploy.json'), 'utf8')).deployed || '').slice(0, 7) || null; } catch {}
+    const finish = (list, linked, error) => json(res, 200, { linked, error, v, devices: list });
     const all = knownNames(Object.keys(cameras));
     if (!live) return finish(all.map(n => ({ name: n, ...fromLog(n) })), false, 'not linked');
     return live.devices()

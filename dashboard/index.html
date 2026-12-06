@@ -1429,6 +1429,8 @@ async function load() {
     S.events = await r.json();
     const dv = await (await fetch('/api/devices', { cache:'no-store' })).json();
     S.devices = dv.devices || []; S.linked = !!dv.linked;
+    // an update was installed while this page sat open: load the new page (never mid live view or mid edit)
+    if (dv.v) { if (S.v && S.v !== dv.v && !S.liveOn && !S.view && !editing()) { location.reload(); return; } S.v = S.v || dv.v; }
     loadSirens();
     if (!S.aroundAt || Date.now() - S.aroundAt > 5 * 60e3) loadAround();
     if (!S.me) { try { S.me = await (await fetch('/api/me', { cache:'no-store' })).json(); maybeWelcome(); } catch {} }
