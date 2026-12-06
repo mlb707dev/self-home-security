@@ -128,6 +128,9 @@
   .bigview { position:fixed !important; inset:0; z-index:200; aspect-ratio:auto !important; border-radius:0 !important; margin:0 !important; border:0 !important; background:#000; display:flex; align-items:center; justify-content:center; }
   .bigview video { width:100% !important; height:100% !important; max-height:none !important; aspect-ratio:auto !important; object-fit:contain; border-radius:0 !important; }
   .bigview .holdlayer { top:0; bottom:64px; }
+  .fsbtn { position:absolute; top:8px; left:8px; z-index:4; width:40px; height:40px; border-radius:10px; border:0; background:rgba(0,0,0,.55); color:#fff; font-size:20px; line-height:1; cursor:pointer; }
+  .hero .fsbtn { left:auto; right:8px; }
+  .bigview .fsbtn { display:none; }
   .bigview .bigx { display:block; position:absolute; top:max(12px, env(safe-area-inset-top)); right:12px; z-index:3; width:44px; height:44px; border-radius:50%; border:0; background:rgba(0,0,0,.6); color:#fff; font-size:20px; }
   .recbadge { display:inline-block; font-size:11px; font-weight:800; letter-spacing:.04em; color:#cfd6e4; background:#2b3140; border-radius:6px; padding:3px 8px; margin-bottom:6px; }
   .camtabs { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 8px; }
@@ -620,20 +623,30 @@ function paintSirenSlot() {
   el.querySelectorAll('[data-siren-off]').forEach(b => b.onclick = () => siren(b.dataset.sirenOff, false));
 }
 // Full screen: iPhone uses the video's own full-screen player; elsewhere the standard API.
+// If the phone or browser declines, the video fills the window instead (✕ shrinks it), so the
+// button always does something. Pressed again while full screen, it shrinks back.
 function fullScreen(v) {
-  if (v.webkitEnterFullscreen && !document.fullscreenEnabled) { try { v.webkitEnterFullscreen(); return; } catch {} }
   const el = v.parentElement || v;
-  // If the browser won't go full screen, fill the window instead (tap ✕ to shrink).
-  const fallback = () => { if (document.fullscreenElement || document.webkitFullscreenElement) return;
+  const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement || v.webkitDisplayingFullscreen);
+  if (el.classList.contains('bigview')) { el.classList.remove('bigview'); return; }
+  if (isFull()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} return; }
+  const fallback = () => { if (isFull()) return;
     el.classList.add('bigview');
-    if (!el.querySelector('.bigx')) { const x = document.createElement('button'); x.className = 'bigx'; x.textContent = '✕';
+    if (!el.querySelector('.bigx')) { const x = document.createElement('button'); x.className = 'bigx'; x.textContent = '✕'; x.setAttribute('aria-label', 'Exit full screen');
       x.onclick = ev => { ev.stopPropagation(); el.classList.remove('bigview'); }; el.appendChild(x); } };
   try {
-    if (el.requestFullscreen) { el.requestFullscreen().catch(fallback); setTimeout(fallback, 700); }
-    else if (el.webkitRequestFullscreen) { el.webkitRequestFullscreen(); setTimeout(fallback, 700); }
-    else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
-    else fallback();
-  } catch { fallback(); }
+    if (v.webkitEnterFullscreen && !document.fullscreenEnabled) v.webkitEnterFullscreen();   // iPhone
+    else if (el.requestFullscreen) el.requestFullscreen().catch(fallback);
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    else return fallback();
+  } catch { return fallback(); }
+  setTimeout(fallback, 700);
+}
+function fsButton(v) {
+  const b = document.createElement('button'); b.className = 'fsbtn'; b.textContent = '⛶'; b.setAttribute('aria-label', 'Full screen');
+  b.onclick = ev => { ev.stopPropagation(); fullScreen(v); };
+  b.addEventListener('pointerdown', ev => ev.stopPropagation());
+  (v.parentElement || v).appendChild(b);
 }
 
 function render() {
@@ -1190,7 +1203,7 @@ function openClip(e, set, start) {
     v.play().catch(() => {});
   };
   videoControls(v, $('vsound'), $('vspeed'), $('vlayer'));
-  $('vfull').onclick = () => fullScreen(v);
+  $('vfull').onclick = () => fullScreen(v); fsButton(v);
   const sh = $('vshare');
   if (sh) sh.onclick = async () => {
     // Nothing leaves this app unless you pick where to send it in your phone's share sheet.
@@ -1342,6 +1355,7 @@ async function startLive(id) {
   v.addEventListener('playing', () => { if (msg) msg.hidden = true; }, { once:true });
   const sb = $('livesound'); if (sb) { sb.hidden = false; videoControls(v, sb, null); }
   const fb = $('livefull'); if (fb) { fb.hidden = false; fb.onclick = () => fullScreen(v); }
+  fsButton(v);
   paintLiveBtn(true);
   const b = $('golive'); if (b) b.onclick = () => endLive();
   armLiveIdle();
