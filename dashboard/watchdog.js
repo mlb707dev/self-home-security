@@ -57,7 +57,7 @@ async function problem(key, on, title, body, urgent, okTitle) {
 
 (async () => {
   // 1. the dashboard
-  const dash = await get(`http://127.0.0.1:${PORT}/health`);
+  const dash = await get(`http://127.0.0.1:${PORT}/health/detail`);
   st.fails.dash = dash && dash.status === 200 ? 0 : (st.fails.dash || 0) + 1;
   if (st.fails.dash === 3) kick('app.homecam.dashboard');
   await problem('dash', st.fails.dash >= 3, '🛠️ Home security app is not responding', 'It was restarted automatically. Cameras keep recording through the camera hub.', true);

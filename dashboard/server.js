@@ -328,7 +328,7 @@ http.createServer(async (req, res) => {
   }
   // Health report for the watchdog on this same computer only (never over the network: requests
   // through the private-network proxy carry forwarding headers and are refused).
-  if (url.pathname === '/health') {
+  if (url.pathname === '/health/detail') {
     const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
     if (!['127.0.0.1', '::1'].includes(ip) || req.headers['x-forwarded-for'] || req.headers['tailscale-user-login']) { res.writeHead(404); return res.end(); }
     let cameras = []; try { cameras = live ? (await live.devices()).map(d => ({ name: d.name, online: d.online, battery: d.battery })) : []; } catch {}
