@@ -468,6 +468,14 @@ http.createServer(async (req, res) => {
     });
   }
   if (url.pathname === '/api/labeler') return json(res, 200, labeler ? { ...labeler.status(), archive: archive.status(), recorder: recorder.status() } : { off: true, archive: archive.status() });
+  if (url.pathname === '/api/alerts') {
+    const { events } = merged(), one = url.searchParams.get('id');
+    const list = (one ? ALERTS.filter(a => a.id === one) : ALERTS).map(a => {
+      const clip = alertClip(a, events), ev = clip && events.find(e => e.clip === clip);
+      return { ...a, clip, thumb: !!(ev && ev.thumb), labels: ev ? ev.labels : null };
+    });
+    return json(res, 200, { now: Date.now(), alerts: list });
+  }
   if (url.pathname === '/api/events') {
     const { events, cameras } = merged();
     const limit = Math.min(+(url.searchParams.get('limit') || 500), 5000);
@@ -513,7 +521,7 @@ http.createServer(async (req, res) => {
       let j = {};
       try { j = (req.headers['content-type'] || '').includes('json') ? JSON.parse(body) : { text: body }; } catch { j = { text: body }; }
       try { const r = around.addText(j.text || j.message || j.body, j.from || j.sender, me.name);
-        if (r.saved) notify('around', { title: '💬 ' + (j.from ? 'Alert text from ' + String(j.from).slice(0, 20) : 'Alert text'), body: String(j.text || j.message || j.body || '').slice(0, 180), url: '/#/around', tag: 'text' }, 'text', 0); console.log(new Date().toISOString(), 'alert text received via', me.name); json(res, 200, r); }
+        if (r.saved && around.safety({ title: String(j.text || j.message || j.body || '') })) notify('around', { title: '💬 ' + (j.from ? 'Alert text from ' + String(j.from).slice(0, 20) : 'Alert text'), body: String(j.text || j.message || j.body || '').slice(0, 180), url: '/#/around', tag: 'text' }, 'text', 0, null, { link: (String(j.text || j.message || j.body || '').match(/https?:\/\/[^\s<>"')]+/) || [])[0] || null }); console.log(new Date().toISOString(), 'alert text received via', me.name); json(res, 200, r); }
       catch (e) { json(res, 400, { error: String(e.message || e) }); }
     });
   }
@@ -530,7 +538,7 @@ http.createServer(async (req, res) => {
         if (url.pathname === '/api/push/status') return json(res, 200, push.find(String(ep || '')) || { prefs: null });
         if (url.pathname === '/api/push/prefs') { const p = push.update(String(ep || ''), j.prefs || {}); return p ? json(res, 200, { prefs: p }) : json(res, 404, { error: 'not subscribed' }); }
         if (url.pathname === '/api/push/unsubscribe') { push.remove(String(ep || '')); console.log(new Date().toISOString(), 'notifications off for', me.name); return json(res, 200, { ok: true }); }
-        if (url.pathname === '/api/push/test') { const r = await push.send('test', { title: '✅ Notifications work', body: 'This phone will get the alerts you chose.', url: '/', tag: 'test' }, pushContact(), String(ep || '')); return json(res, r.sent ? 200 : 502, r); }
+        if (url.pathname === '/api/push/test') { const r = await push.send('test', { title: '✅ Notifications work', body: 'This phone will get the alerts you chose. Tap to see your alert history.', url: '/#/alerts', tag: 'test' }, pushContact(), String(ep || '')); if (r.sent) logAlert({ ...newAlert('test', { title: '✅ Test notification', body: 'Sent from Notifications settings' }).a, url: '/#/alerts', sent: r.sent }); return json(res, r.sent ? 200 : 502, r); }
       } catch (e) { return json(res, 400, { error: String(e.message || e).slice(0, 120) }); }
       json(res, 404, { error: 'not found' });
     });
@@ -659,11 +667,38 @@ const pushContact = () => (selfDNS ? 'https://' + selfDNS : undefined);
 if (labeler && process.env.HOMECAM_LABELS !== 'readonly') cloud.start({ clips: labeler.clips, cachedPath: labeler.cachedPath },
   () => notify('around', { title: '☁️ Cloud backup is full', body: 'New clips are not being sent offsite. Open Customize to check.', url: '/#/customize', tag: 'cloudfull' }, 'cloudfull', 864e5));
 const NOTE = { started: Date.now(), seen: new Set(), cool: new Map(), aroundReady: false };
-function notify(kind, msg, coolKey, coolMs, camera) {
+// Alert history: every alert that reached at least one phone, kept 30 days (last 300). A tap on a
+// notification opens /#/alert/<id>, which the app resolves to the exact clip once it exists, the
+// live camera while it is still happening, or the post / screen the alert was about.
+const ALERTS_FILE = path.join(HOME, 'homecam', 'alert-history.json');
+let ALERTS = [];
+try { ALERTS = JSON.parse(fs.readFileSync(ALERTS_FILE, 'utf8')).filter(a => a && a.id); } catch {}
+function logAlert(a) {
+  ALERTS.unshift(a); ALERTS = ALERTS.filter(x => Date.now() - x.at < 30 * 864e5).slice(0, 300);
+  fs.writeFile(ALERTS_FILE, JSON.stringify(ALERTS), { mode: 0o600 }, () => {});
+}
+function newAlert(kind, msg, camera, extra) {
+  const a = { id: crypto.randomBytes(5).toString('hex'), at: Date.now(), kind, title: msg.title, body: msg.body, camera: camera || null,
+    clip: (extra && extra.clip) || null, link: (extra && extra.link) || null, url: msg.url || '/' };
+  return { a, msg: { ...msg, url: '/#/alert/' + a.id } };
+}
+// The clip an alert was about: its own, or this camera's clip nearest the alert time.
+function alertClip(a, events) {
+  if (a.clip) return a.clip;
+  if (!a.camera) return null;
+  let best = null, gap = Infinity;
+  for (const e of events) {
+    if (e.camera !== a.camera || !e.clip || e.start > a.at + 120e3 || e.start < a.at - 6 * 60e3) continue;
+    const g = Math.abs(e.start - a.at); if (g < gap) { gap = g; best = e.clip; }
+  }
+  return best;
+}
+function notify(kind, msg, coolKey, coolMs, camera, extra) {
   if (Date.now() - (NOTE.cool.get(coolKey) || 0) < coolMs) return;
   NOTE.cool.set(coolKey, Date.now());
-  push.send(kind, msg, pushContact(), undefined, camera)
-    .then(r => { if (r.sent || r.errors.length || r.gone) console.log(new Date().toISOString(), 'push', kind, `${r.sent} sent`, r.gone ? r.gone + ' gone' : '', r.errors[0] || ''); })
+  const n = newAlert(kind, msg, camera, extra);
+  push.send(kind, n.msg, pushContact(), undefined, camera)
+    .then(r => { if (r.sent) logAlert({ ...n.a, sent: r.sent }); if (r.sent || r.errors.length || r.gone) console.log(new Date().toISOString(), 'push', kind, `${r.sent} sent`, r.gone ? r.gone + ' gone' : '', r.errors[0] || ''); })
     .catch(e => console.log(new Date().toISOString(), 'push failed', String(e.message || e).slice(0, 120)));
 }
 // Live-picture check: a person or animal seen in the camera's watched area (its zones and
@@ -710,19 +745,24 @@ setInterval(() => {
       if (!NAMES[k] || !seenOnce(k + '|' + e.camera + '|' + e.start)) continue;
       if (Date.now() - (FAST.get(k + '|' + e.camera) || 0) < 10 * 60e3) continue;   // already alerted from the live picture
       const mins = Math.round((Date.now() - e.start) / 60e3);
-      notify(k, { title: `${NAMES[k][0]} ${NAMES[k][1]} at ${e.camera}`, body: mins >= 1 ? `${mins} min ago · tap to see the clip` : 'Just now · tap to see the clip', url: camUrl(e.camera), tag: k }, k + '|' + e.camera, 2 * 60e3);
+      notify(k, { title: `${NAMES[k][0]} ${NAMES[k][1]} at ${e.camera}`, body: mins >= 1 ? `${mins} min ago · tap to see the clip` : 'Just now · tap to see the clip', url: camUrl(e.camera), tag: k }, k + '|' + e.camera, 2 * 60e3, e.camera, { clip: e.clip });
     }
   }
 }, 15000);
-// local weather and emergency alerts (texts are sent the moment they arrive)
+// Local alerts: weather warnings, plus any local post about crime, suspicious activity or danger
+// (see around.safety). Pet posts and everyday news stay in the Around screen without a buzz.
 setInterval(async () => {
   if (!push.count()) return;
   try {
     const d = await around.feed();
-    for (const i of d.items.filter(i => i.kind === 'alert')) {
+    for (const i of d.items) {
+      if (i.kind === 'text') continue;   // texts alert the moment they arrive (see /api/around/inbox)
+      const hit = i.kind === 'alert' ? 'weather' : around.safety(i);
+      if (!hit || (i.time && Date.now() - i.time > 6 * 36e5)) continue;
       if (!seenOnce('a|' + i.title) || !NOTE.aroundReady) continue;
-      notify('around', { title: '⚠️ ' + i.title.slice(0, 80), body: (i.detail || i.source || '').slice(0, 160), url: '/#/around', tag: 'alert' }, 'alert|' + i.title, 0);
+      const icon = i.kind === 'alert' ? '⚠️ ' : '🚨 ';
+      notify('around', { title: icon + i.title.slice(0, 80), body: (i.detail || i.source || '').slice(0, 160), url: '/#/around', tag: 'alert' }, 'alert|' + i.title, 0, null, { link: i.link || null });
     }
-    NOTE.aroundReady = true;   // alerts already active at start-up are not re-sent
+    NOTE.aroundReady = true;   // posts already there at start-up are not re-sent
   } catch {}
 }, 5 * 60e3);

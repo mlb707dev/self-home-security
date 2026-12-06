@@ -176,7 +176,7 @@
 <body>
 <div id="livebar" class="livebar"></div>
 <header>
-  <h1><img src="/icon-192.png" alt="">Self-Led Home Security System</h1>
+  <h1 id="home" role="button" tabindex="0" title="Home" style="cursor:pointer"><img src="/icon-192.png" alt="">Self-Led Home Security System</h1>
   <div class="pills"><button class="sospill" id="sospill" aria-label="Emergency: press and hold">🚨 Hold for SOS</button><span id="sirenslot" style="display:contents"></span></div>
   <div class="status"><span id="dot" class="dot"></span><span id="st">connecting…</span><button class="gear" id="menu" aria-label="Menu">☰<span class="glbl"> Menu</span></button></div>
 </header>
@@ -614,7 +614,7 @@ function fullScreen(v) {
 
 function render() {
   paintSirenSlot();
-  try { if (S.view === 'people' && isAdmin()) return renderPeople(); if (S.view === 'around') return renderAround(); if (S.view === 'notify') return renderNotify(); if (S.view === 'backups' && isAdmin()) return renderBackups(); if (S.view === 'camsets' && isAdmin()) return renderCamSets(); if (S.view === 'camset' && isAdmin()) return renderCamSet(); if (editing()) return renderCustomize(); const r = route(); r ? renderCam(r) : renderHome(); }
+  try { if (S.view === 'people' && isAdmin()) return renderPeople(); if (S.view === 'around') return renderAround(); if (S.view === 'notify') return renderNotify(); if (S.view === 'alerts') return renderAlerts(); if (S.view === 'backups' && isAdmin()) return renderBackups(); if (S.view === 'camsets' && isAdmin()) return renderCamSets(); if (S.view === 'camset' && isAdmin()) return renderCamSet(); if (editing()) return renderCustomize(); const r = route(); r ? renderCam(r) : renderHome(); }
   catch (e) {
     reportError('render: ' + (e.stack || e.message) + ' hash=' + location.hash);
     $('app').innerHTML = `<a class="back" id="back">‹ Back</a><div class="warn">Something went wrong showing this screen. It has been reported. (${esc(e.message)})</div>`;
@@ -633,6 +633,7 @@ function openMenu() {
     ${item('home', '📷', 'Cameras')}
     ${item('around', '🏘️', 'Around you', 'Local alerts and safety news')}
     ${item('notify', '🔔', 'Notifications', 'Alerts on this phone\'s lock screen')}
+    ${item('alerts', '🕘', 'Alert history', 'Every alert, with what it was about')}
     ${admin ? `<div class="msec">Settings</div>
     ${item('camsets', '🎛️', 'Camera settings', 'Zones, sensitivity, what shows up')}
     ${item('backups', '💾', 'Recordings and backups', 'Recorder, archive drive, cloud')}
@@ -646,6 +647,7 @@ function openMenu() {
     const w = b.dataset.mi; closeMenu();
     if (w === 'around') openAround();
     else if (w === 'notify') openNotify();
+    else if (w === 'alerts') openAlerts();
     else if (w === 'backups') openBackups();
     else if (w === 'home') { S.edit = false; S.view = null; if (location.hash) go(null); else render(); }
     else if (w === 'camsets') { S.edit = false; S.view = 'camsets'; window.scrollTo(0, 0); loadCamSettings().then(render); }
@@ -760,7 +762,7 @@ const pushDiag = P => { const ios = (navigator.userAgent.match(/OS (\d+[_\d]*) l
 const PUSH_SHORT = { doorbell:'🔔 Doorbell', person:'👤 People', vehicle:'🚗 Vehicles', animal:'🐾 Animals', motion:'🏃 Motion', around:'🏘️ Local alerts' };
 const fmtHM = hm => { const [h, m] = hm.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return fmtTime(d.getTime()); };
 const PUSH_KINDS = [['doorbell', '🔔 Doorbell presses'], ['person', '👤 People'], ['vehicle', '🚗 Moving vehicles'], ['animal', '🐾 Animals'],
-  ['motion', '🏃 Any motion', 'Can be a lot. Follows each camera\'s "plain motion" setting.'], ['around', '🏘️ Local alerts', 'Weather and emergency alerts, and forwarded alert texts']];
+  ['motion', '🏃 Any motion', 'Can be a lot. Follows each camera\'s "plain motion" setting.'], ['around', '🏘️ Local safety', 'Break-ins, theft, suspicious activity and other danger nearby, plus severe weather. Lost-pet and everyday posts stay in Around you.']];
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const pushPost = async (what, body) => { const r = await fetch('/api/push/' + what, { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || (j.errors && j.errors[0]) || 'failed'); return j; };
@@ -1403,7 +1405,59 @@ async function load() {
 }
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-function hashView() { if (location.hash === '#/around') { history.replaceState(null, '', location.pathname); openAround(); return true; } return false; }
+// ---- Alert history: every alert that reached a phone; each one opens what it was about ----
+const ALERT_ICON = { doorbell:'🔔', person:'👤', vehicle:'🚗', animal:'🐾', motion:'🏃', around:'🏘️', test:'✅' };
+async function loadAlerts(id) {
+  try { const r = await fetch('/api/alerts' + (id ? '?id=' + encodeURIComponent(id) : ''), { cache:'no-store' }); return r.ok ? (await r.json()).alerts || [] : []; }
+  catch { return []; }
+}
+async function openAlerts() { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'alerts'; S.alerts = null; window.scrollTo(0, 0); render(); S.alerts = await loadAlerts(); if (S.view === 'alerts') render(); }
+// The recording once it exists, the live camera while it is still happening, or the local post.
+async function showAlert(a) {
+  if (!a) return openAlerts();
+  if (a.clip) {
+    if (!S.events || !(S.events.events || []).some(e => e.clip === a.clip)) await load();
+    const e = ((S.events && S.events.events) || []).find(x => x.clip === a.clip);
+    if (e) { S.view = null; S.edit = false; render(); return openClip(e, partnersOf(e).length ? [e, ...partnersOf(e)] : null); }
+  }
+  if (a.camera) { S.view = null; S.edit = false; if (route() === a.camera) render(); else go(a.camera); return; }
+  if (a.kind === 'around') return openAround();
+  return openAlerts();
+}
+function renderAlerts() {
+  const L = S.alerts;
+  let html = '', last = '';
+  for (const a of L || []) {
+    const k = dayKey(a.at);
+    if (k !== last) { html += `<div class="day">${dayLabel(a.at)}</div>`; last = k; }
+    const pic = a.thumb ? `<img class="thumb" alt="" loading="lazy" src="/thumb/${a.clip}.jpg" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ico',textContent:'${ALERT_ICON[a.kind] || '🔔'}'}))">`
+      : `<div class="ico ${a.kind === 'doorbell' ? 'ring' : ''}">${ALERT_ICON[a.kind] || '🔔'}</div>`;
+    const link = a.link && /^https:\/\//.test(a.link) ? `<a class="play" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer" data-stop="1">Read the post ↗</a>` : '';
+    const go_ = a.clip ? '<span class="play">▶ Play</span>' : a.camera ? '<span class="play">View camera</span>' : '';
+    html += `<div class="ev" data-al="${esc(a.id)}">${pic}
+      <div style="min-width:0"><div class="t">${esc(a.title || '')} <span class="tags">${tagsOf(a.labels ? [{ labels: a.labels }] : [])}</span></div><div class="m">${esc(a.body || '')}</div><div class="m">${go_}${link}</div></div>
+      <div class="time">${fmtTime(a.at)}</div></div>`;
+  }
+  $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec">Alert history</h2>
+    <div class="note" style="margin-top:0">Everything sent to your phones over the last 30 days. Tap an alert to open the recording, the camera or the post behind it.</div>
+    ${L === null ? '<div class="empty">Loading…</div>' : html || '<div class="empty">Nothing yet. Alerts appear here as they are sent.</div>'}`;
+  $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
+  document.querySelectorAll('[data-stop]').forEach(x => x.onclick = ev => ev.stopPropagation());
+  document.querySelectorAll('[data-al]').forEach(el => el.onclick = () => showAlert((S.alerts || []).find(a => a.id === el.dataset.al)));
+}
+// The logo always leads home: closes any recording, menu or settings screen.
+function goHome() {
+  closeMenu(); document.querySelectorAll('.sheetbg').forEach(x => x.remove());
+  stopTalk(); stopLiveStream(); S.liveOn = null; S.liveOff = null; S.edit = false; S.view = null; window.scrollTo(0, 0);
+  if (location.hash) go(null); else render();
+}
+function hashView() {
+  const h = location.hash, m = /^#\/alert\/([a-f0-9]{6,20})$/.exec(h);
+  if (h === '#/around' || h === '#/alerts' || m) history.replaceState(null, '', location.pathname); else return false;
+  if (h === '#/around') openAround(); else if (h === '#/alerts') openAlerts(); else loadAlerts(m[1]).then(l => showAlert(l[0]));
+  return true;
+}
+$('home').onclick = goHome; $('home').onkeydown = e => { if (e.key === 'Enter') goHome(); };
 window.addEventListener("hashchange", () => { if (hashView()) return; stopTalk(); stopLiveStream(); S.edit = false; S.view = null; S.liveOn = null; S.liveOff = null; S.shown = 60; S.type = 'all'; window.scrollTo(0, 0); S.snapAt = Date.now(); restart(); });
 let t1, t2;
 function start() {

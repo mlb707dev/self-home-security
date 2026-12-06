@@ -151,4 +151,16 @@ async function feed(force) {
   return p;
 }
 
-module.exports = { feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed };
+// Which local posts are worth a phone alert: crime, suspicious activity and danger, any hour.
+// Pet posts (lost / found / missing animals) never alert, unless an animal attacked someone.
+const SAFETY = /\b(burglar\w*|robber\w*|robbed|break[- ]?ins?|broke in(to)?|breaking in(to)?|forced entry|attempted entry|pried|tried (to )?(open|get in)|suspicious|prowl\w*|trespass\w*|casing|lurking|stalk\w*|porch pirates?|package (theft|thie\w+|stolen)|mail (theft|thie\w+|stolen)|mailbox\w* (broken|pried|opened|stolen)|stole|stolen|thefts?|thie(f|ves)|steal\w*|car break\w*|smash(ed)? and grab|vandal\w*|graffiti|assault\w*|attack\w*|shooting|shots? fired|gunfire|gunshots?|guns?|armed|weapons?|knife|stabb\w*|carjack\w*|kidnap\w*|abduct\w*|home invasion|intruders?|arrest\w*|wanted|police (activity|chase|pursuit)|pursuit|scam\w*|fraud\w*|arson|hit[- ]and[- ]run|dui|drunk driv\w*|reckless|fire|wildfire|evacuat\w*|shelter in place|lockdown|gas leak|explosion|amber alert|missing (child|person|teen|girl|boy|woman|man)|danger\w*|emergency)\b/i;
+const PET = /\b(lost|found|missing|have you seen)\b[^.!?]{0,40}\b(dogs?|cats?|pupp(y|ies)|kittens?|pets?|parrot|bird|tortoise|rabbit|bunny)\b|\b(dogs?|cats?|pupp(y|ies)|kittens?|pets?)\b[^.!?]{0,40}\b(lost|found|missing|loose|ran away|escaped|reunited)\b/i;
+const VIOLENT = /\b(attack\w*|bit|bitten|maul\w*)\b/i;
+function safety(i) {
+  const t = `${i.title || ''} ${i.detail || ''}`;
+  if (PET.test(t) && !VIOLENT.test(t)) return null;
+  const m = t.match(SAFETY);
+  return m ? m[0].toLowerCase() : null;
+}
+
+module.exports = { feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed, safety };
