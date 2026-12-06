@@ -783,7 +783,7 @@ function renderNotify() {
   if (!P.supported && isIOS() && !isStandalone()) body = `<div class="note">On iPhone, notifications work once this app is on your home screen:
       <ol style="margin:8px 0 0 18px;padding:0"><li>Tap <b>Share</b> → <b>Add to Home Screen</b>.</li><li>Open the app from the new icon.</li><li>Come back here (☰ → Notifications).</li></ol></div>`;
   else if (!P.supported) body = '<div class="warn">This browser can\'t receive notifications. On iPhone, update to iOS 16.4 or newer and open the app from the home screen icon.</div>';
-  else if (P.permission === 'denied') body = `<div class="warn">Notifications are blocked for this app. ${isIOS() ? 'Open iPhone <b>Settings</b> → <b>Notifications</b> → <b>' + esc(document.title.replace(/^🔴 LIVE · /, '') || 'Home Security') + '</b> and allow them' : 'Allow notifications for this site in your browser settings'}, then come back.</div>`;
+  else if (P.permission === 'denied') body = `<div class="warn">Notifications are blocked for this app. ${isIOS() ? 'Open iPhone <b>Settings</b> → <b>Notifications</b> → <b>' + esc(((document.querySelector('meta[name="apple-mobile-web-app-title"]') || {}).content) || 'Home Security') + '</b> (the name under this app\'s icon) and turn on <b>Allow Notifications</b>. If it isn\'t listed, remove the icon and add it to the Home Screen again' : 'Allow notifications for this site in your browser settings'}, then come back.</div>`;
   else if (!P.sub || !P.prefs) body = `<div class="note">Get doorbell presses, people at your cameras and local alerts on this phone's lock screen, even when the app is closed.</div>
       <button class="big-btn" id="pon" style="background:var(--blue);color:#fff">🔔 Turn on notifications</button>`;
   else {
