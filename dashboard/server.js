@@ -328,9 +328,27 @@ http.createServer(async (req, res) => {
   }
   // Health report for the watchdog on this same computer only (never over the network: requests
   // through the private-network proxy carry forwarding headers and are refused).
+  // Local-only routes for the watchdog: answered only on the home computer itself, never
+  // through the secure address or from the network.
+  const localOnly = () => ['127.0.0.1', '::1'].includes((req.socket.remoteAddress || '').replace(/^::ffff:/, ''))
+    && !req.headers['x-forwarded-for'] && !req.headers['tailscale-user-login'];
+  // The watchdog's own alerts go through here so they land in Alert history and open the right
+  // screen (a camera alert opens that camera).
+  if (url.pathname === '/health/notify' && req.method === 'POST') {
+    if (!localOnly()) { res.writeHead(404); return res.end(); }
+    return body(req, 4000, async j => {
+      if (!j || !j.title) return json(res, 400, { error: 'title needed' });
+      const camera = j.camera ? String(j.camera).slice(0, 60) : null;
+      const n = newAlert('system', { title: String(j.title).slice(0, 120), body: String(j.body || '').slice(0, 300), tag: 'system' + (camera ? '-' + camera : ''), urgency: j.urgent ? 'high' : 'normal' }, camera);
+      try {
+        const r = await push.send('system', n.msg, pushContact(), undefined, camera);
+        if (r.sent) logAlert({ ...n.a, sent: r.sent });
+        json(res, 200, { sent: r.sent });
+      } catch (e) { json(res, 500, { error: String(e.message || e).slice(0, 120) }); }
+    });
+  }
   if (url.pathname === '/health/detail') {
-    const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
-    if (!['127.0.0.1', '::1'].includes(ip) || req.headers['x-forwarded-for'] || req.headers['tailscale-user-login']) { res.writeHead(404); return res.end(); }
+    if (!localOnly()) { res.writeHead(404); return res.end(); }
     // ?probe=1 (the watchdog, every few minutes): wired cameras are asked for a picture, so one
     // that has stopped answering is noticed even when nobody has the app open. Battery cameras
     // are not woken for this; they are judged by their battery and online state.

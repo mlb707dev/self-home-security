@@ -38,9 +38,22 @@ function get(url, insecure) {
 }
 const kick = label => { const r = spawnSync('launchctl', ['kickstart', '-k', `gui/${uid}/${label}`]); log(`restarted ${label} (exit ${r.status})`); };
 
-async function notify(title, body, urgent) {
+// Sent through the app when it is up, so the alert is kept in Alert history and a camera alert
+// opens that camera; straight to the phones when the app itself is the problem.
+function viaApp(payload) {
+  return new Promise(resolve => {
+    const data = JSON.stringify(payload);
+    const r = http.request({ host: '127.0.0.1', port: PORT, path: '/health/notify', method: 'POST', timeout: 15000, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, res => {
+      let b = ''; res.on('data', c => b += c); res.on('end', () => { try { resolve(res.statusCode === 200 ? JSON.parse(b) : null); } catch { resolve(null); } });
+    });
+    r.on('timeout', () => r.destroy()); r.on('error', () => resolve(null)); r.end(data);
+  });
+}
+async function notify(title, body, urgent, camera) {
   const hour = new Date().getHours();
   if (!urgent && (hour < 8 || hour >= 21)) return false;   // routine news waits for the daytime
+  const r = await viaApp({ title, body, urgent, camera });
+  if (r) { log(`notified "${title}" (${r.sent} sent)`); return true; }
   try {
     const push = require(path.join(DIR, 'dashboard', 'push.js'));
     const r = await push.send('system', { title, body, url: '/', tag: 'system', urgency: urgent ? 'high' : 'normal' }, st.contact);
@@ -50,9 +63,10 @@ async function notify(title, body, urgent) {
 }
 // A problem is reported once when it starts and once when it clears.
 async function problem(key, on, title, body, urgent, okTitle, okBody) {
+  const camera = key.includes('|') ? key.split('|')[1] : null;
   const was = st.open[key];
-  if (on && !was) { if (await notify(title, body, urgent)) st.open[key] = Date.now(); }
-  else if (!on && was) { delete st.open[key]; await notify(okTitle || '✅ Back to normal', okBody || title.replace(/^\S+\s/, '') + ' is resolved.', urgent); }
+  if (on && !was) { if (await notify(title, body, urgent, camera)) st.open[key] = Date.now(); }
+  else if (!on && was) { delete st.open[key]; await notify(okTitle || '✅ Back to normal', okBody || title.replace(/^\S+\s/, '') + ' is resolved.', urgent, camera); }
 }
 
 (async () => {

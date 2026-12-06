@@ -1467,7 +1467,7 @@ async function load() {
     if (!S.aroundAt || Date.now() - S.aroundAt > 5 * 60e3) loadAround();
     if (!S.me) { try { S.me = await (await fetch('/api/me', { cache:'no-store' })).json(); maybeWelcome(); } catch {} }
     if (!S.prefsLoaded) { try { S.prefs = await (await fetch('/api/prefs', { cache:'no-store' })).json(); S.prefsLoaded = true; } catch {} }
-    $('dot').className = 'dot'; $('st').textContent = 'Live';
+    $('dot').className = 'dot'; $('st').textContent = 'Connected';
     if ((!document.activeElement || document.activeElement.id !== 'q') && (!editing() || !S.custDrawn) && !S.view && !S.liveOn) render();
   } catch { $('dot').className = 'dot off'; $('st').textContent = 'Offline'; }
 }
@@ -1481,8 +1481,22 @@ async function loadAlerts(id) {
 }
 async function openAlerts() { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'alerts'; S.alerts = null; window.scrollTo(0, 0); render(); S.alerts = await loadAlerts(); if (S.view === 'alerts') render(); }
 // The recording once it exists, the live camera while it is still happening, or the local post.
+// An alert opened within 3 minutes goes straight to that camera, live: whatever set it off may
+// still be there. Later, the recording of what happened is more useful, so that plays instead.
+function openLive(name) {
+  const d = (S.devices || []).find(x => x.name === name);
+  S.view = null; S.edit = false;
+  if (route() === name) render(); else go(name);
+  if (!d || d.online === false || d.battery === 0) return;   // nothing to wake; the camera page says why
+  let tries = 0;
+  const t = setInterval(() => { const b = $('golive'), ok = b && b.dataset.id === d.id; if (ok || ++tries > 30) { clearInterval(t); if (ok && S.liveOn !== d.id) b.click(); } }, 100);
+}
 async function showAlert(a) {
   if (!a) return openAlerts();
+  if (a.camera && Date.now() - a.at < 3 * 60e3) {
+    if (!(S.devices || []).length) await load();
+    return openLive(a.camera);
+  }
   if (a.clip) {
     if (!S.events || !(S.events.events || []).some(e => e.clip === a.clip)) await load();
     const e = ((S.events && S.events.events) || []).find(x => x.clip === a.clip);
