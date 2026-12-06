@@ -755,6 +755,8 @@ function wireAroundSetup(A) {
 }
 
 // ---- lock-screen notifications (Web Push) ----
+// One line for troubleshooting: how this app was opened and what the phone reports.
+const pushDiag = P => { const ios = (navigator.userAgent.match(/OS (\d+[_\d]*) like Mac/) || [])[1]; return `<small style="display:block;margin-top:8px;opacity:.75">Details: permission ${esc(String(P.permission || 'unknown'))} · ${isStandalone() ? 'opened from the Home Screen icon' : 'opened in the browser'}${ios ? ' · iOS ' + esc(ios.replace(/_/g, '.')) : ''}${P.noWorker ? ' · notification helper did not start' : ''}</small>`; };
 const PUSH_SHORT = { doorbell:'🔔 Doorbell', person:'👤 People', vehicle:'🚗 Vehicles', animal:'🐾 Animals', motion:'🏃 Motion', around:'🏘️ Local alerts' };
 const fmtHM = hm => { const [h, m] = hm.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return fmtTime(d.getTime()); };
 const PUSH_KINDS = [['doorbell', '🔔 Doorbell presses'], ['person', '👤 People'], ['vehicle', '🚗 Moving vehicles'], ['animal', '🐾 Animals'],
@@ -782,8 +784,8 @@ function renderNotify() {
   let body;
   if (!P.supported && isIOS() && !isStandalone()) body = `<div class="note">On iPhone, notifications work once this app is on your home screen:
       <ol style="margin:8px 0 0 18px;padding:0"><li>Tap <b>Share</b> → <b>Add to Home Screen</b>.</li><li>Open the app from the new icon.</li><li>Come back here (☰ → Notifications).</li></ol></div>`;
-  else if (!P.supported) body = '<div class="warn">This browser can\'t receive notifications. On iPhone, update to iOS 16.4 or newer and open the app from the home screen icon.</div>';
-  else if (P.permission === 'denied') body = `<div class="warn">Notifications are blocked for this app. ${isIOS() ? 'Open iPhone <b>Settings</b> → <b>Notifications</b> → <b>' + esc(((document.querySelector('meta[name="apple-mobile-web-app-title"]') || {}).content) || 'Home Security') + '</b> (the name under this app\'s icon) and turn on <b>Allow Notifications</b>. If it isn\'t listed, remove the icon and add it to the Home Screen again' : 'Allow notifications for this site in your browser settings'}, then come back.</div>`;
+  else if (!P.supported) body = `<div class="warn">This browser can't receive notifications. On iPhone, update to iOS 16.4 or newer and open the app from the home screen icon.${pushDiag(P)}</div>`;
+  else if (P.permission === 'denied') body = `<div class="warn">Notifications are blocked for this app. ${isIOS() ? 'Open iPhone <b>Settings</b> → <b>Notifications</b> → <b>' + esc(((document.querySelector('meta[name="apple-mobile-web-app-title"]') || {}).content) || 'Home Security') + '</b> (the name under this app\'s icon) and turn on <b>Allow Notifications</b>. If it isn\'t listed, remove the icon and add it to the Home Screen again' : 'Allow notifications for this site in your browser settings'}, then come back.${pushDiag(P)}</div>`;
   else if (!P.sub || !P.prefs) body = `<div class="note">Get doorbell presses, people at your cameras and local alerts on this phone's lock screen, even when the app is closed.</div>
       <button class="big-btn" id="pon" style="background:var(--blue);color:#fff">🔔 Turn on notifications</button>`;
   else {
