@@ -5,7 +5,7 @@ screen, with your own name and logo. No app store needed. Each step here is opti
 
 ## Add it to the home screen
 
-Always open the dashboard's **secure address** first (with Tailscale: `https://<computer>.<tailnet>.ts.net`),
+Always open the dashboard's **secure address** first (with Tailscale or a similar private network, e.g. `https://<computer>.<tailnet>.ts.net`),
 then pair the phone once if asked.
 
 - **iPhone / iPad (Safari):** tap **Share** → **Add to Home Screen** → **Add**.

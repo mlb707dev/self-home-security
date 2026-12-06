@@ -1,4 +1,4 @@
-// Self Home Security dashboard: tiny dependency-free server.
+// Self-Led Home Security System dashboard: tiny dependency-free server.
 // Reads ~/homecam/events.log (written by event-watch.sh) and serves a camera-app-style
 // event timeline. Locked: every page and API needs a paired-device cookie (see /pair).
 // Put Tailscale in front for phone access away from home; never port-forward this.
@@ -24,7 +24,7 @@ function brand() {
   try { b = JSON.parse(fs.readFileSync(path.join(BRAND_DIR, 'brand.json'), 'utf8')); } catch {}
   const url = typeof b.neighborhood_url === 'string' && /^https:\/\/[^\s'"<>\\]+$/.test(b.neighborhood_url) ? b.neighborhood_url : '';
   const app = typeof b.maker_app === 'string' ? b.maker_app.replace(/[^\p{L}\p{N} .&-]/gu, '').slice(0, 40) : '';
-  return { name: b.name || 'Self Home Security', short: b.short_name || b.name || 'Home Security', makerApp: app || "your camera maker's app", neighborhood: url };
+  return { name: b.name || 'Self-Led Home Security System', short: b.short_name || b.name || 'Home Security', makerApp: app || "your camera maker's app", neighborhood: url };
 }
 function iconPath(file) {
   const own = path.join(BRAND_DIR, file);
@@ -637,7 +637,7 @@ http.createServer(async (req, res) => {
   if (url.pathname === '/' || url.pathname === '/index.html') {
     const b = brand();
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
-    return res.end(fs.readFileSync(PAGE, 'utf8').replace(/Self Home Security/g, b.name).replace('content="Home"', `content="${b.short}"`)
+    return res.end(fs.readFileSync(PAGE, 'utf8').replace(/Self-Led Home Security System/g, b.name).replace('content="Home"', `content="${b.short}"`)
       .replace("'__MAKER_APP__'", () => JSON.stringify(b.makerApp)).replace("'__NEIGHBORHOOD_URL__'", () => JSON.stringify(b.neighborhood)));
   }
   res.writeHead(404); res.end('not found');

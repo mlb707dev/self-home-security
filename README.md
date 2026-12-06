@@ -1,18 +1,18 @@
 <p align="center">
-  <img src="dashboard/icons/icon-512.png" alt="Self Home Security logo" width="140">
+  <img src="dashboard/icons/icon-512.png" alt="Self-Led Home Security System logo" width="140">
 </p>
 
-<h1 align="center">Self Home Security</h1>
+<h1 align="center">Self-Led Home Security System</h1>
 
 **Turn a spare laptop into a free, private home security system and drop the cloud camera subscription.**
 
 Many camera plans charge a yearly fee, often more per camera or per home than people expect, just to record clips and run "smart" alerts. This project does the same job at home, on hardware you already own, with open-source software:
 
-- 📺 **Live view, motion alerts and doorbell alerts**, through [Scrypted](https://github.com/koush/scrypted)
-- 🧠 **Smart detection on the device**: person, package, vehicle and animal (OpenVINO on Intel, CoreML on Apple Silicon)
+- 📺 **Live view, motion alerts and doorbell alerts**, through [Scrypted](https://github.com/koush/scrypted), an open-source camera hub (similar tools: Home Assistant, Frigate)
+- 🧠 **Smart detection on the device**: person, package, vehicle and animal (OpenVINO on Intel, CoreML on Apple Silicon, or a similar local detector)
 - 🎬 **Motion-triggered recording** with ffmpeg, so there's no paid NVR add-on
 - 💾 **Years of local history** on any USB drive
-- ☁️ **Encrypted offsite backup** of the events that matter, on Cloudflare R2, for a few dollars a year
+- ☁️ **Encrypted offsite backup** of every clip, sent first, to Cloudflare R2 or any similar S3-compatible storage (Backblaze B2, Amazon S3, Wasabi), for a few dollars a year
 - 🔒 **No port forwarding, no cloud AI, no subscription**
 
 > **Status:** core platform running ✅ · recorder, detection rules, dashboard and backup in progress ⏳. See the [roadmap](docs/roadmap.md).
@@ -22,7 +22,7 @@ Many camera plans charge a yearly fee, often more per camera or per home than pe
 - **Any spare laptop or desktop** that runs Node 22: Mac, Linux or Windows. These guides use macOS.
   *Built and tested on an older dual-core laptop with 8 GB of memory, wiped clean and dedicated to this one job. If that runs it comfortably, almost anything newer will.*
 - **Cameras Scrypted can work with**: popular brands such as Ring, Arlo, Eufy, Google Nest, Wyze, Reolink, Blink and Amcrest, plus any ONVIF/RTSP or HomeKit camera. Support differs by brand and model, so check yours first (see [Check your cameras](#check-your-cameras)).
-- **Optional:** a USB drive (2 TB is plenty) for years of clips, and a free Cloudflare account for offsite backup.
+- **Optional:** a USB drive (2 TB is plenty) for years of clips, and a free Cloudflare account (or another S3-compatible storage provider) for offsite backup.
 
 ## Why run it at home instead of in the cloud?
 
@@ -44,17 +44,16 @@ Video is heavy, constant and private. Serverless and web-hosting platforms are b
 ```
  Cameras ──▶ Scrypted (camera plugins) on the home computer
                 │
-                ├─ Rebroadcast ─▶ local RTSP stream ─▶ ffmpeg recorder (on motion / ding)
+                ├─ motion / doorbell ─▶ ffmpeg recorder ─▶ clip on the computer (last 7 days)
                 │                                              │
-                ├─ OpenVINO / CoreML + Video Analysis          ▼
-                │   (person · package · vehicle · animal)   clips on local SSD (years)
-                │                                              │
-                ▼                                     important events only
-           events log + dashboard                            ▼
-                                              rclone crypt ─▶ Cloudflare R2 (12 months)
+                ├─ OpenVINO / CoreML labels                    ├─▶ 1. encrypted upload ─▶ S3 storage
+                │   (person · vehicle · animal)                │      (Cloudflare R2, Backblaze B2 or similar;
+                │                                              │       all clips 30 days, important 12 months)
+                ▼                                              └─▶ 2. USB drive (years)
+           events log + dashboard
 ```
 
-Remote viewing from your phone goes through [Tailscale](https://tailscale.com), a private network that needs no open ports on your router.
+Remote viewing from your phone goes through [Tailscale](https://tailscale.com) or a similar private network (ZeroTier, a WireGuard VPN), so no ports are opened on your router.
 
 **A note on cloud cameras:** some brands don't offer a local stream, so live video and events still pass through the maker's cloud even when this project shows them. For a fully offline setup, pair it with local RTSP cameras and Frigate; see the [roadmap](docs/roadmap.md).
 
@@ -87,7 +86,7 @@ Your dashboard is at `http://<computer-name>.local:8090`; it stays locked until 
 1. [Prepare the computer](docs/01-prepare-mac.md): wipe, strip down, keep it cool, protect the battery
 2. [Install Scrypted and connect cameras](docs/02-scrypted-cameras.md)
 3. [Verify alerts](docs/03-verify-alerts.md): prove every event arrives before you cancel anything
-4. [Offsite backup on Cloudflare R2](docs/04-backup-r2.md)
+4. [Backups: USB drive and offsite (Cloudflare R2 or similar)](docs/04-backup-r2.md)
 5. [Make it your own app](docs/05-your-own-app.md): home screen, your own name and logo, optional native app
 6. [Security checklist](docs/security.md)
 7. [Roadmap](docs/roadmap.md)

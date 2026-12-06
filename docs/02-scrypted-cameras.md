@@ -59,7 +59,7 @@ The **Rebroadcast** plugin turns each camera into a local RTSP stream that the r
 
 ## Smart detection (free, on the device)
 
-- **OpenVINO** on Intel, or **CoreML** on Apple Silicon, does the object detection.
+- **OpenVINO** on Intel, or **CoreML** on Apple Silicon, does the object detection (any similar Scrypted detection plugin works too).
 - **Video Analysis** adds motion zones and runs detection.
 
 On modest hardware, run detection only on event frames, never continuously. A dual-core laptop can handle event-only detection for a house full of cameras.

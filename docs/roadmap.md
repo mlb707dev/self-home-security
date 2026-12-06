@@ -10,7 +10,7 @@
 - Live snapshot tiles with tap-through to live view (via a dedicated Scrypted user)
 - Customize: reorder and hide cameras, tile size, show/hide recent activity (saved on the home computer for every device)
 - Dashboard lock (paired devices only) and a Devices section: online status, battery, model, last event, and a warning when a camera has gone quiet
-- Private Cloudflare R2 bucket with lifecycle rules (move to Infrequent Access at 30 days, delete at 365 days)
+- Private offsite bucket (Cloudflare R2 or similar S3-compatible storage) with lifecycle rules (move to Infrequent Access at 30 days, delete at 365 days)
 
 ## In progress ⏳
 
@@ -20,10 +20,10 @@
 4. **Package logic.** Compare before-and-after doorbell snapshots to tell "package arrived" from "package picked up".
 5. **Gap backstop.** Compare against the camera maker's event history and fill in anything the live feed missed (for example a camera whose alerts are snoozed).
 6. **Rules and search.** For example, "person on the porch after 10 pm → alert". Search by camera, label and time.
-7. **Dashboard.** A phone-first web app served from the home computer: live tiles, an event timeline with thumbnails, playback and search. You reach it from your phone over Tailscale, can install it to the home screen, and get push alerts.
-8. **Backup.** rclone crypt to R2 for important events, shrunk with hardware HEVC encoding, with a 100 GB cap and an alert before anything is deleted early.
+7. **Dashboard.** A phone-first web app served from the home computer: live tiles, an event timeline with thumbnails, playback and search. You reach it from your phone over Tailscale (or a similar private network), can install it to the home screen, and get push alerts.
+8. **Backup ✅.** Every clip is encrypted and sent offsite first (Cloudflare R2 or similar), then copied to a USB drive; 100 GB cap with an alert. Still to do: shrink uploads with hardware HEVC encoding.
 9. **Side-by-side period.** Run alongside the existing cloud plan for a few weeks, then switch. While both record, the timeline shows the maker's copy of each event and hides this computer's duplicate; once the plan ends, this computer's clips show on their own.
 
 ## Later
 
-- A fully local path with RTSP cameras and Frigate, which keeps working without the maker's cloud or an internet connection.
+- A fully local path with RTSP/ONVIF cameras (Reolink, Amcrest, Ubiquiti or similar) and a local recorder like Frigate, which keeps working without the maker's cloud or an internet connection.

@@ -5,7 +5,7 @@ Two layers:
 | Layer | What | How long |
 |---|---|---|
 | Local USB drive (any size; 2 TB is plenty) | every clip, with its thumbnail and labels, plus a nightly copy of settings | years; oldest days roll off when the drive is nearly full |
-| Cloudflare R2 | only important events: person, package, doorbell press, vehicle | 12 months |
+| Cloudflare R2, or similar S3-compatible storage (Backblaze B2, Amazon S3, Wasabi) | every clip, sent first; people, vehicles and doorbell presses kept longer | 30 days for everything, 12 months for important events |
 
 Without a drive, only the newest clips are kept on the Mac's internal disk.
 
@@ -28,11 +28,11 @@ What lands on the drive:
 
 Safety: if the drive is unplugged, nothing is written (the marker file is missing), so the internal disk never fills up by accident. Clips that have left the Mac's short cache play straight from the drive. When less than 8% of the drive is free, the oldest days are deleted first.
 
-## Why R2
+## Why Cloudflare R2 (or similar)
 
-There is no charge for downloads, the first 10 GB per month is free, and storage beyond that costs $0.015/GB-month. An Infrequent Access class makes older clips cheaper. Backblaze B2 is a fine alternative.
+There is no charge for downloads, the first 10 GB per month is free, and storage beyond that costs $0.015/GB-month. An Infrequent Access class makes older clips cheaper. Backblaze B2, Amazon S3 and Wasabi work too: any storage that speaks the S3 protocol.
 
-## Bucket setup (done in the Cloudflare dashboard)
+## Bucket setup (Cloudflare shown; other providers have the same steps)
 
 1. R2 → Create bucket:
    - Name: something like `camera-backup`.
@@ -44,7 +44,7 @@ There is no charge for downloads, the first 10 GB per month is free, and storage
 3. Lifecycle rules:
    - `keep-12-months`: transition to **Infrequent Access after 30 days**, **delete after 365 days**.
    - Keep the default rule that aborts unfinished multipart uploads after 7 days.
-4. API token: R2 → Manage API tokens → **Object Read & Write, scoped to this one bucket only**. Paste it straight into rclone's config on the camera Mac. Never put it in a repo or a chat.
+4. API token: R2 → Manage API tokens → **Object Read & Write, scoped to this one bucket only**. Paste it into the app's **Recordings and backups** screen (below). Never put it in a repo or a chat.
 
 ## Upload (✅ built in)
 
