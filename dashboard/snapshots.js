@@ -109,7 +109,9 @@ async function snapshot(id, fresh) {
     if (!dev || !dev.takePicture) throw new Error('not a camera');
     if (dev.batteryLevel === 0) throw new Error('battery empty');   // a flat camera can't take a picture
     const t0 = Date.now();
-    const mo = await dev.takePicture({ reason: 'periodic' });
+    // Asked as an 'event', the camera hub reports a failure instead of handing back a drawn
+    // placeholder ("Snapshot Timed Out"), so the last real picture stays up, with its age.
+    const mo = await dev.takePicture({ reason: 'event' });
     // very slow = the camera did not answer and a placeholder came back: treat as a failure
     if (Date.now() - t0 > 12e3) { failed.set(id, Date.now()); }
     const buf = await c.mediaManager.convertMediaObjectToBuffer(mo, 'image/jpeg');
