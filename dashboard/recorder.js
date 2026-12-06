@@ -1,0 +1,134 @@
+// Our own recorder: when a camera reports motion or a doorbell press, this computer opens the
+// camera's stream and records it until the motion ends plus the camera's "after" time (see
+// camsettings.js). Finished clips go through the same path as the maker's clips: thumbnail,
+// on-device labels, timeline and the archive drive. Nothing depends on the maker's cloud plan.
+//  - Cloud and battery cameras take a few seconds to wake, so the first seconds of an event can
+//    be missed; cameras that stream all the time don't have that gap.
+//  - Each camera can be switched off in Camera settings ("Record on this computer"), e.g. to
+//    spare a battery camera. HOMECAM_RECORD=0 turns the recorder off entirely.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn, execFile } = require('child_process');
+
+const DIR = process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam');
+const WORK = path.join(DIR, 'recording');
+const MAX = 5 * 60e3;              // longest single recording
+const MIN_BYTES = 60e3;            // anything smaller never got real video
+const DOORBELL_AFTER = 30;         // seconds kept after a doorbell press, at least
+
+let connectFn = null, camsettings = null, onClip = null, attachedTo = null;
+let lastError = null, made = 0, lastClip = null;
+const active = new Map();          // camera id -> recording
+const listeners = [];
+
+fs.mkdirSync(WORK, { recursive: true, mode: 0o700 });
+// Leftovers from a crash or restart are incomplete: remove them.
+for (const n of fs.readdirSync(WORK)) fs.rmSync(path.join(WORK, n), { force: true });
+
+const run = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { timeout: 60e3 }, e => e ? rej(e) : res()));
+
+function wants(name) {
+  try { return camsettings.get(name).record !== false; } catch { return true; }
+}
+function afterSecs(name, doorbell) {
+  let a = 15; try { a = camsettings.get(name).after; } catch {}
+  return Math.max(a, doorbell ? DOORBELL_AFTER : 0);
+}
+
+async function begin(dev, kind) {
+  const id = dev.id, name = dev.name;
+  const cur = active.get(id);
+  if (cur) { cur.until = Math.max(cur.until, Date.now() + afterSecs(name, kind === 'ding') * 1000); if (kind === 'ding') cur.kind = 'ding'; return; }
+  if (!wants(name)) return;
+  const rec = { id, name, kind, trigger: Date.now(), until: Date.now() + afterSecs(name, kind === 'ding') * 1000, motion: kind === 'motion', proc: null, firstData: 0 };
+  active.set(id, rec);
+  try {
+    const c = await connectFn();
+    const mo = await dev.getVideoStream({ video: { codec: 'h264' } });
+    const input = await c.mediaManager.convertMediaObjectToJSON(mo, 'x-scrypted/x-ffmpeg-input');
+    const ffmpeg = await c.mediaManager.getFFmpegPath();
+    rec.ffmpeg = ffmpeg;
+    rec.file = path.join(WORK, `${rec.trigger}-${Math.random().toString(36).slice(2, 8)}.mp4`);
+    // Same clean-up as live view: damaged frames from a weak Wi-Fi link are dropped, and the
+    // picture is re-encoded with the Mac's hardware encoder so every phone can play it.
+    const args = ['-hide_banner', '-loglevel', 'error', '-fflags', '+discardcorrupt', '-threads', '1',
+      '-ec', 'guess_mvs+deblock+favor_inter', '-discard_damaged_percentage', '2', ...(input.inputArguments || []),
+      '-map', '0:v:0', '-map', '0:a:0?',
+      '-c:v', process.env.HOMECAM_LIVE_ENCODER || 'h264_videotoolbox', '-b:v', process.env.HOMECAM_RECORD_BITRATE || '3000k',
+      '-g', '50', '-bf', '0', '-profile:v', 'main',
+      '-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-ar', '48000',
+      '-movflags', '+faststart', '-t', String(MAX / 1000), '-y', rec.file];
+    const proc = spawn(ffmpeg, args, { stdio: ['pipe', 'ignore', 'pipe'] });
+    rec.proc = proc;
+    let err = ''; proc.stderr.on('data', d => { err = (err + d).slice(-300); });
+    const watch = setInterval(() => { try { if (!rec.firstData && fs.statSync(rec.file).size > 0) rec.firstData = Date.now(); } catch {} }, 250);
+    proc.on('exit', () => { clearInterval(watch); rec.err = err; finish(rec).catch(e => { lastError = String(e.message || e); }); });
+  } catch (e) {
+    active.delete(id); lastError = `${name}: ${String(e.message || e).slice(0, 160)}`;
+  }
+}
+
+// Stop recordings whose time is up (motion over and the "after" time passed).
+setInterval(() => {
+  for (const rec of active.values()) {
+    if (!rec.proc || rec.stopping) continue;
+    if (!rec.firstData && Date.now() - rec.trigger > 60e3) { rec.stopping = true; try { rec.proc.kill('SIGKILL'); } catch {} continue; }   // camera never woke
+    // the "after" time counts from real video too: the camera's wake-up doesn't eat into it
+    const minEnd = rec.firstData ? rec.firstData + afterSecs(rec.name, rec.kind === 'ding') * 1000 : Infinity;
+    if (!rec.motion && Date.now() > rec.until && Date.now() > minEnd) { rec.stopping = true; try { rec.proc.stdin.write('q'); } catch {} setTimeout(() => { try { rec.proc.kill('SIGKILL'); } catch {} }, 10e3); }
+  }
+}, 1000);
+
+async function finish(rec) {
+  active.delete(rec.id);
+  let size = 0; try { size = fs.statSync(rec.file).size; } catch {}
+  if (size < MIN_BYTES) { fs.rmSync(rec.file, { force: true }); if (rec.err) lastError = `${rec.name}: ${rec.err.trim().slice(0, 160)}`; return; }
+  const start = rec.firstData || rec.trigger;
+  const clipId = String(start) + String(Math.floor(Math.random() * 900) + 100);   // numeric, like the maker's clip ids
+  const thumb = rec.file.replace(/\.mp4$/, '.jpg');
+  try { await run(rec.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-ss', '1.5', '-i', rec.file, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '5', '-y', thumb]); } catch {}
+  const dur = Math.max(1000, Date.now() - start);
+  onClip(clipId, { camera: rec.name, start, dur, kind: rec.kind === 'ding' ? 'ding' : 'motion', labels: {}, at: Date.now(), own: true }, rec.file, fs.existsSync(thumb) ? thumb : null);
+  made++; lastClip = Date.now(); lastError = null;
+}
+
+// Listen to every camera's motion and doorbell events. Re-attached when the Scrypted connection changes.
+async function attach() {
+  let c; try { c = await connectFn(); } catch (e) { lastError = String(e.message || e); return; }
+  if (c === attachedTo) return;
+  for (const l of listeners.splice(0)) { try { l.removeListener(); } catch {} }
+  attachedTo = c;
+  const sm = c.systemManager;
+  for (const id of Object.keys(sm.getSystemState())) {
+    const dev = sm.getDeviceById(id);
+    if (!dev || !(dev.interfaces || []).includes('VideoCamera')) continue;
+    if ((dev.interfaces || []).includes('MotionSensor')) listeners.push(sm.listenDevice(id, 'MotionSensor', (src, details, data) => {
+      const rec = active.get(id);
+      if (data) { if (rec) rec.motion = true; begin(dev, 'motion'); }
+      else if (rec) { rec.motion = false; rec.until = Math.max(rec.until, Date.now() + afterSecs(dev.name) * 1000); }
+    }));
+    if ((dev.interfaces || []).includes('BinarySensor')) listeners.push(sm.listenDevice(id, 'BinarySensor', (src, details, data) => { if (data) begin(dev, 'ding'); }));
+  }
+}
+
+function start(connect, settings, clipHandler) {
+  if (process.env.HOMECAM_RECORD === '0') return;
+  connectFn = connect; camsettings = settings; onClip = clipHandler;
+  attach(); setInterval(attach, 60e3);
+}
+
+function status() {
+  return { on: !!connectFn, recording: [...active.values()].map(r => r.name), made, lastClip, lastError };
+}
+
+// Record one camera now, as if it saw motion that ended right away (tests, and a future "record now" button).
+async function trigger(name, kind) {
+  const c = await connectFn(), sm = c.systemManager;
+  const dev = Object.keys(sm.getSystemState()).map(i => sm.getDeviceById(i)).find(d => d && d.name === name && (d.interfaces || []).includes('VideoCamera'));
+  if (!dev) throw new Error('no camera named ' + name);
+  await begin(dev, kind || 'manual');
+  const rec = active.get(dev.id); if (rec) rec.motion = false;
+}
+
+module.exports = { start, status, trigger };

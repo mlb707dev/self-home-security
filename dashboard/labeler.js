@@ -252,6 +252,14 @@ function start(connect) {
   labelLoop();
 }
 
+// A clip recorded by this computer (recorder.js): file and thumbnail are moved in, then labelled.
+function addOwn(id, rec, file, thumb) {
+  fs.renameSync(file, cached(id));
+  if (thumb) { try { fs.renameSync(thumb, path.join(THUMBS, id + '.jpg')); rec.thumb = true; } catch {} }
+  store[id] = rec; save(); trimCache();
+  if (!labelQueue.includes(id)) labelQueue.unshift(id);
+}
+
 const KIND = { p: 'person', v: 'vehicle', a: 'animal' };
 // Labels for a clip under a camera's current settings (null when the clip has no saved positions).
 function relabel(r, opt) {
@@ -260,6 +268,6 @@ function relabel(r, opt) {
 }
 
 module.exports = {
-  start, stream, relabel, clips: () => store, cachedPath: cached, thumbPath: id => path.join(THUMBS, id + '.jpg'),
+  start, stream, relabel, clips: () => store, cachedPath: cached, addOwn, thumbPath: id => path.join(THUMBS, id + '.jpg'),
   status: () => ({ lastRun, lastError, clips: Object.keys(store).length, labelQueue: labelQueue.length, cached: fs.readdirSync(CACHE).length, hot: [...hot.entries()].filter(([, t]) => t > Date.now()).map(([n]) => n) }),
 };

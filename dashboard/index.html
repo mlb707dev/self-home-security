@@ -448,6 +448,7 @@ function renderCustomize() {
     <div style="margin-top:14px"><button class="chip" id="reset">Reset to default</button></div>
     <div class="note">Changes save on the home computer, so every paired phone and laptop sees the same layout.</div>
     ${S.me && S.me.version ? `<div class="note" style="margin-top:14px">Version ${esc(S.me.version.sha || 'local')}${S.me.version.at ? ' · updated ' + dayLabel(S.me.version.at) + ' ' + fmtTime(S.me.version.at) : ''}${S.me.version.problem ? '<br>⚠ Last update not applied: ' + esc(S.me.version.problem) : ''}</div>` : ''}
+    ${S.me && S.me.recorder && S.me.recorder.on ? `<div class="note">🎥 Own recorder: ${S.me.recorder.recording.length ? 'recording ' + esc(S.me.recorder.recording.join(', ')) : 'waiting for motion'} · ${S.me.recorder.made} clips since last restart${S.me.recorder.lastError ? '<br>⚠ ' + esc(S.me.recorder.lastError) : ''}</div>` : ''}
     ${S.me && S.me.drive && S.me.drive.configured ? `<div class="note">${S.me.drive.connected ? `💾 Recording drive: ${S.me.drive.clips} clips kept · ${S.me.drive.freeGB} of ${S.me.drive.sizeGB} GB free${S.me.drive.lastError ? '<br>⚠ ' + esc(S.me.drive.lastError) : ''}` : '💾 Recording drive not connected: clips are kept on this computer only until it is plugged back in.'}</div>` : ''}`;
   const list = $('dlist');
   let drag = null;
@@ -892,10 +893,11 @@ function renderCamSet() {
     <h2 class="sec">Show in the timeline</h2>
     ${sw('person', '👤 People')}${sw('vehicle', '🚗 Moving vehicles')}${sw('animal', '🐾 Animals')}
     ${sw('motion', '🏃 Plain motion', 'Motion where nothing was detected (wind, shadows, rain). Doorbell presses always show.')}
-    <h2 class="sec">Recording length</h2>
+    <h2 class="sec">Recording</h2>
+    <div class="setrow"><span>Record on this computer<small>Saves a clip of every motion and doorbell press on this computer, without the maker's cloud plan. Battery cameras wake for each clip, so their battery runs down a little faster.</small></span><button class="switch ${Z.record !== false ? 'on' : ''}" id="csrec" aria-label="Record on this computer"></button></div>
     <div class="setrow"><span>Before the event</span>${seg('before', (S.camsets && S.camsets.before) || [0, 5, 10, 15, 30], v => v + 's')}</div>
     <div class="setrow"><span>After the event</span>${seg('after', (S.camsets && S.camsets.after) || [5, 10, 15, 30, 60, 120], v => v >= 60 ? v / 60 + 'm' : v + 's')}</div>
-    <div class="note">Used for clips this computer records. Recordings kept by ${esc(MAKER_APP)} follow that app's own length setting. Motion sensitivity and motion zones on the camera itself are also set there.</div>
+    <div class="note">Used for clips this computer records ("before" needs a camera that streams all the time; cloud and battery cameras start recording when motion starts). Recordings kept by ${esc(MAKER_APP)} follow that app's own length setting. Motion sensitivity and motion zones on the camera itself are also set there.</div>
     <div class="savebar"><button class="big-btn red" id="cssave" style="background:var(--blue)">Save settings</button><div id="csmsg">${S.csMsg ? `<div class="note" style="margin:0">${esc(S.csMsg)}</div>` : ''}</div></div>`;
   paintZones();
   $('back').onclick = () => { if (S.csDirty && !confirm('Leave without saving these changes?')) return; S.csDirty = false; S.view = 'camsets'; S.zs = null; S.zdraw = null; S.csMsg = ''; window.scrollTo(0, 0); render(); };
@@ -908,6 +910,7 @@ function renderCamSet() {
   document.querySelectorAll('[data-zdel]').forEach(b => b.onclick = () => { Z.zones.splice(+b.dataset.zdel, 1); S.csDirty = true; S.csMsg = ''; renderCamSet(); });
   ['sensitivity', 'before', 'after'].forEach(k => document.querySelectorAll(`[data-${k}]`).forEach(b => b.onclick = () => {
     Z[k] = k === 'sensitivity' ? b.dataset[k] : +b.dataset[k]; S.csDirty = true; S.csMsg = ''; renderCamSet(); }));
+  $('csrec').onclick = () => { Z.record = Z.record === false; S.csDirty = true; S.csMsg = ''; renderCamSet(); };
   document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { Z.show[b.dataset.show] = !Z.show[b.dataset.show]; S.csDirty = true; S.csMsg = ''; renderCamSet(); });
   $('cssave').onclick = async () => {
     if (S.zdraw) { S.csMsg = 'Finish or cancel the area you are drawing first.'; return renderCamSet(); }

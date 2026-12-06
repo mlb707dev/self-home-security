@@ -152,6 +152,9 @@ let labeler = null, livestream = null, talk = null;
 if (live) { try { livestream = require('./livestream'); talk = require('./talk'); } catch {} }
 if (live && process.env.HOMECAM_LABELS !== '0') { try { labeler = require('./labeler'); if (process.env.HOMECAM_LABELS !== 'readonly') labeler.start(live.connect); } catch (e) { console.log('labeler off:', e.message); } }
 const archive = require('./archive');
+const recorder = require('./recorder');
+// This computer's own recordings (motion / doorbell → clip), unless HOMECAM_RECORD=0.
+if (labeler && process.env.HOMECAM_LABELS !== 'readonly') recorder.start(live.connect, camsettings, labeler.addOwn);
 // Copy downloaded clips to the external drive (if plugged in and set up) every 5 minutes.
 if (labeler) { const sweep = () => archive.sweep(labeler.clips(), labeler.cachedPath, labeler.thumbPath).catch(() => {}); setTimeout(sweep, 60e3); setInterval(sweep, 5 * 60e3); }
 
@@ -163,7 +166,9 @@ function merged() {
   const used = new Set();
   const out = events.map(e => {
     // the camera's own clip first; otherwise a live-view recording that was running at that moment
-    const hit = clips.find(([id, r]) => !r.live && !used.has(id) && r.camera === e.camera && Math.abs(r.start - e.start) < 90e3)
+    // (the maker's copy is preferred while its plan still records; this computer's copy otherwise)
+    const near = own => clips.find(([id, r]) => !r.live && !!r.own === own && !used.has(id) && r.camera === e.camera && Math.abs(r.start - e.start) < 90e3);
+    const hit = near(false) || near(true)
       || clips.find(([, r]) => r.live && r.camera === e.camera && e.start >= r.start - 5e3 && e.start <= r.start + r.dur + 5e3);
     if (!hit) return e;
     used.add(hit[0]);
@@ -173,6 +178,8 @@ function merged() {
   });
   for (const [id, r] of clips) {
     if (used.has(id) || r.live) continue;
+    // our recording of a moment the maker also saved: show it once
+    if (r.own && clips.some(([, o]) => !o.own && !o.live && o.camera === r.camera && Math.abs(o.start - r.start) < 90e3)) continue;
     out.push({ camera: r.camera, type: r.kind === 'ding' ? 'doorbell' : r.kind === 'on_demand_link' ? 'linked' : 'motion',
       start: r.start, end: r.start + r.dur, labels: r.labels, clip: id, thumb: !!r.thumb, src: 'clip' });
   }
@@ -333,7 +340,7 @@ http.createServer(async (req, res) => {
   if (url.pathname === '/api/me') {
     // admins also see which version is running (written by the auto-deploy job)
     if (admin) { try { const d = JSON.parse(fs.readFileSync(path.join(HOME, 'homecam', 'autodeploy.json'), 'utf8'));
-      return json(res, 200, { ...me, version: { sha: (d.deployed || '').slice(0, 7), at: d.deployedAt || null, checked: d.checked || null, problem: d.lastError || null }, drive: archive.status() }); } catch {} }
+      return json(res, 200, { ...me, version: { sha: (d.deployed || '').slice(0, 7), at: d.deployedAt || null, checked: d.checked || null, problem: d.lastError || null }, drive: archive.status(), recorder: recorder.status() }); } catch {} }
     return json(res, 200, me);
   }
   if (url.pathname.startsWith('/api/users')) {
@@ -450,7 +457,7 @@ http.createServer(async (req, res) => {
       return json(res, 400, { error: 'bad request' });
     });
   }
-  if (url.pathname === '/api/labeler') return json(res, 200, labeler ? { ...labeler.status(), archive: archive.status() } : { off: true, archive: archive.status() });
+  if (url.pathname === '/api/labeler') return json(res, 200, labeler ? { ...labeler.status(), archive: archive.status(), recorder: recorder.status() } : { off: true, archive: archive.status() });
   if (url.pathname === '/api/events') {
     const { events, cameras } = merged();
     const limit = Math.min(+(url.searchParams.get('limit') || 500), 5000);

@@ -4,13 +4,14 @@
 //  - sensitivity: how sure and how big a detection must be (low = fewer, high = more).
 //  - show: which kinds of event appear in the timeline.
 //  - before / after: seconds kept around each event for clips this computer records.
+//  - record: whether this computer records the camera itself (recorder.js).
 // These filter what the dashboard shows. The camera's own motion settings stay in the maker's app.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
 const FILE = path.join(process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam'), 'camera-settings.json');
-const DEFAULT = { sensitivity: 'medium', zones: [], show: { person: true, vehicle: true, animal: true, motion: true }, before: 5, after: 15 };
+const DEFAULT = { sensitivity: 'medium', zones: [], show: { person: true, vehicle: true, animal: true, motion: true }, before: 5, after: 15, record: true };
 const LEVELS = {
   low:    { min: 0.6, strong: 0.85, vmin: 0.7, area: 0.004 },
   medium: { min: 0.5, strong: 0.75, vmin: 0.6, area: 0 },
@@ -44,6 +45,7 @@ function clean(s) {
     zones, show,
     before: BEFORE.includes(+s.before) ? +s.before : DEFAULT.before,
     after: AFTER.includes(+s.after) ? +s.after : DEFAULT.after,
+    record: s.record !== false,
   };
 }
 function set(name, s) {

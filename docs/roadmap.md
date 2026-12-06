@@ -16,13 +16,13 @@
 
 1. **Run without login.** Move Scrypted, the recorder and the logger to LaunchDaemons so everything returns after a power loss.
 2. **Detection.** Motion zones for each camera. Person, package, vehicle and animal detection on event frames.
-3. **Recorder.** On each event, ffmpeg saves `camera/YYYY-MM-DD/HHMMSS-label.mp4` from the Rebroadcast stream, plus a thumbnail.
+3. **Recorder ✅.** On each motion or doorbell event the dashboard opens the camera's stream, records it with the Mac's hardware encoder until motion ends plus the camera's "after" time, makes a thumbnail, labels it and copies it to the archive drive. Cloud and battery cameras need a few seconds to wake, so the first seconds of an event can be missed. A *before* buffer needs a camera that streams all the time.
 4. **Package logic.** Compare before-and-after doorbell snapshots to tell "package arrived" from "package picked up".
 5. **Gap backstop.** Compare against the camera maker's event history and fill in anything the live feed missed (for example a camera whose alerts are snoozed).
 6. **Rules and search.** For example, "person on the porch after 10 pm → alert". Search by camera, label and time.
 7. **Dashboard.** A phone-first web app served from the home computer: live tiles, an event timeline with thumbnails, playback and search. You reach it from your phone over Tailscale, can install it to the home screen, and get push alerts.
 8. **Backup.** rclone crypt to R2 for important events, shrunk with hardware HEVC encoding, with a 100 GB cap and an alert before anything is deleted early.
-9. **Side-by-side period.** Run alongside the existing cloud plan for a few weeks, then switch.
+9. **Side-by-side period.** Run alongside the existing cloud plan for a few weeks, then switch. While both record, the timeline shows the maker's copy of each event and hides this computer's duplicate; once the plan ends, this computer's clips show on their own.
 
 ## Later
 
