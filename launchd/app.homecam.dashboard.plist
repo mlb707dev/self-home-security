@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+ <key>Label</key><string>app.homecam.dashboard</string>
+ <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+ <key>ProcessType</key><string>Background</string><key>Nice</key><integer>10</integer>
+ <key>ProgramArguments</key><array><string>__HOME__/homecam/node/bin/node</string><string>__HOME__/homecam/dashboard/server.js</string></array>
+ <key>StandardOutPath</key><string>__HOME__/homecam/dashboard.log</string>
+ <key>StandardErrorPath</key><string>__HOME__/homecam/dashboard.log</string>
+</dict></plist>

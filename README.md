@@ -1,0 +1,108 @@
+<p align="center">
+  <img src="dashboard/icons/icon-512.png" alt="Self Home Security logo" width="140">
+</p>
+
+<h1 align="center">Self Home Security</h1>
+
+**Turn a spare laptop into a free, private home security system and drop the cloud camera subscription.**
+
+Many camera plans charge a yearly fee, often more per camera or per home than people expect, just to record clips and run "smart" alerts. This project does the same job at home, on hardware you already own, with open-source software:
+
+- 📺 **Live view, motion alerts and doorbell alerts**, through [Scrypted](https://github.com/koush/scrypted)
+- 🧠 **Smart detection on the device**: person, package, vehicle and animal (OpenVINO on Intel, CoreML on Apple Silicon)
+- 🎬 **Motion-triggered recording** with ffmpeg, so there's no paid NVR add-on
+- 💾 **Years of local history** on a cheap USB-C SSD
+- ☁️ **Encrypted offsite backup** of the events that matter, on Cloudflare R2, for a few dollars a year
+- 🔒 **No port forwarding, no cloud AI, no subscription**
+
+> **Status:** core platform running ✅ · recorder, detection rules, dashboard and backup in progress ⏳. See the [roadmap](docs/roadmap.md).
+
+## What you need
+
+- **Any spare laptop or desktop** that runs Node 22: Mac, Linux or Windows. These guides use macOS.
+  *Built and tested on an older dual-core laptop with 8 GB of memory, wiped clean and dedicated to this one job. If that runs it comfortably, almost anything newer will.*
+- **Cameras Scrypted can work with**: popular brands such as Ring, Arlo, Eufy, Google Nest, Wyze, Reolink, Blink and Amcrest, plus any ONVIF/RTSP or HomeKit camera. Support differs by brand and model, so check yours first (see [Check your cameras](#check-your-cameras)).
+- **Optional:** a 2 TB USB-C portable SSD for long-term clips, and a free Cloudflare account for offsite backup.
+
+## Why run it at home instead of in the cloud?
+
+Video is heavy, constant and private. Serverless and web-hosting platforms are built for short requests, not for streaming cameras around the clock, and their storage is priced for web assets. A machine at home writing to a local disk costs nothing per month. Only the events that matter go offsite.
+
+## Cost
+
+| | Typical cloud plan | This project |
+|---|---|---|
+| Subscription | yearly fee, per home or per camera | **$0** |
+| Software | included | **$0** (open source) |
+| Computer | — | a spare one you already own |
+| Local storage | — | 2 TB SSD, one-time ~$100–150 (optional) |
+| Offsite backup | included | **$0–16/yr** (10 GB free, hard cap at 100 GB) |
+| Power | — | a laptop at idle draws a few watts |
+
+## Architecture
+
+```
+ Cameras ──▶ Scrypted (camera plugins) on the home computer
+                │
+                ├─ Rebroadcast ─▶ local RTSP stream ─▶ ffmpeg recorder (on motion / ding)
+                │                                              │
+                ├─ OpenVINO / CoreML + Video Analysis          ▼
+                │   (person · package · vehicle · animal)   clips on local SSD (years)
+                │                                              │
+                ▼                                     important events only
+           events log + dashboard                            ▼
+                                              rclone crypt ─▶ Cloudflare R2 (12 months)
+```
+
+Remote viewing from your phone goes through [Tailscale](https://tailscale.com), a private network that needs no open ports on your router.
+
+**A note on cloud cameras:** some brands don't offer a local stream, so live video and events still pass through the maker's cloud even when this project shows them. For a fully offline setup, pair it with local RTSP cameras and Frigate; see the [roadmap](docs/roadmap.md).
+
+## Check your cameras
+
+Every brand and model behaves differently, and plugins change over time. Before you rely on this, run your own checks for each camera you own:
+
+- **Plugin support**: is there a maintained Scrypted plugin for the brand, and does it list your model?
+- **Live view**: does it open reliably, and how long does a sleeping camera take to wake?
+- **Two-way audio**: can you talk through the camera speaker from the dashboard?
+- **Sirens and lights**: are they exposed as switches you can control?
+- **Clip history**: does the maker keep recordings only on a paid plan? Does the plugin let you download them?
+- **Battery vs wired**: battery cameras sleep and report fewer events; avoid keeping their streams open.
+- **Local vs cloud**: does video stay on your network, or travel through the maker's servers?
+- **Alerts**: walk past each camera and compare against the maker's own app for a day ([verify alerts](docs/03-verify-alerts.md)).
+
+## Quick start (macOS)
+
+```bash
+git clone https://github.com/mlb707dev/self-home-security.git && cd self-home-security
+sudo bash scripts/admin-setup.sh     # always-on power profile, quiet system, firewall
+bash scripts/install-scrypted.sh     # private Node 22 + Scrypted, no Homebrew needed
+bash scripts/install-agents.sh       # start Scrypted + event logger in the background
+```
+
+Your dashboard is at `http://<computer-name>.local:8090`; it stays locked until you pair a device (see [security](docs/security.md)). Open `https://<computer-name>.local:10443` from another device on your network and follow [the Scrypted guide](docs/02-scrypted-cameras.md).
+
+## Guides
+
+1. [Prepare the computer](docs/01-prepare-mac.md): wipe, strip down, keep it cool, protect the battery
+2. [Install Scrypted and connect cameras](docs/02-scrypted-cameras.md)
+3. [Verify alerts](docs/03-verify-alerts.md): prove every event arrives before you cancel anything
+4. [Offsite backup on Cloudflare R2](docs/04-backup-r2.md)
+5. [Make it your own app](docs/05-your-own-app.md): home screen, your own name and logo, optional native app
+6. [Security checklist](docs/security.md)
+7. [Roadmap](docs/roadmap.md)
+
+## Repo layout
+
+```
+scripts/admin-setup.sh       one-time sudo setup: power, Spotlight, updates, firewall (+ optional cleanup)
+scripts/install-scrypted.sh  checksum-verified Node 22 + Scrypted under ~/homecam
+scripts/install-agents.sh    installs the launchd agents for the current user
+scripts/event-watch.sh       timestamps every motion/doorbell event into events.log
+dashboard/                   phone-first camera app: tiles, live view, event timeline (dependency-free Node server + one page) on :8090
+launchd/*.plist              agent templates (__HOME__ is filled in on install)
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE). Product names are trademarks of their owners. This project is not affiliated with any of them.

@@ -1,0 +1,588 @@
+// Self Home Security dashboard: tiny dependency-free server.
+// Reads ~/homecam/events.log (written by event-watch.sh) and serves a camera-app-style
+// event timeline. Locked: every page and API needs a paired-device cookie (see /pair).
+// Put Tailscale in front for phone access away from home; never port-forward this.
+const http = require('http');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const HOME = os.homedir();
+const LOG = process.env.HOMECAM_EVENTS || path.join(HOME, 'homecam', 'events.log');
+const PORT = +(process.env.HOMECAM_DASH_PORT || 8090);
+const SCRYPTED_PORT = +(process.env.SCRYPTED_PORT || 10443);
+const PAGE = path.join(__dirname, 'index.html');
+const KEY_FILE = process.env.HOMECAM_DASH_KEY || path.join(HOME, 'homecam', '.dashboard-key');
+const BIND = process.env.HOMECAM_DASH_BIND || '0.0.0.0';
+
+// Branding: optional private override in ~/homecam/brand (brand.json + icon PNGs),
+// otherwise the generic name and the icons shipped in ./icons.
+const BRAND_DIR = process.env.HOMECAM_BRAND || path.join(HOME, 'homecam', 'brand');
+function brand() {
+  let b = {};
+  try { b = JSON.parse(fs.readFileSync(path.join(BRAND_DIR, 'brand.json'), 'utf8')); } catch {}
+  const url = typeof b.neighborhood_url === 'string' && /^https:\/\/[^\s'"<>\\]+$/.test(b.neighborhood_url) ? b.neighborhood_url : '';
+  const app = typeof b.maker_app === 'string' ? b.maker_app.replace(/[^\p{L}\p{N} .&-]/gu, '').slice(0, 40) : '';
+  return { name: b.name || 'Self Home Security', short: b.short_name || b.name || 'Home Security', makerApp: app || "your camera maker's app", neighborhood: url };
+}
+function iconPath(file) {
+  const own = path.join(BRAND_DIR, file);
+  return fs.existsSync(own) ? own : path.join(__dirname, 'icons', file);
+}
+const ICONS = new Set(['apple-touch-icon.png', 'icon-192.png', 'icon-512.png']);
+
+// Access key: created once, readable only by this user. Delete the file and restart
+// the dashboard to sign every paired device out.
+function loadKey() {
+  try { const k = fs.readFileSync(KEY_FILE, 'utf8').trim(); if (k.length >= 32) return k; } catch {}
+  const k = crypto.randomBytes(32).toString('hex');
+  fs.writeFileSync(KEY_FILE, k + '\n', { mode: 0o600 });
+  return k;
+}
+const KEY = loadKey();
+const SESSION = crypto.createHmac('sha256', KEY).update('paired-device-v1').digest('hex');
+const COOKIE = 'hs';
+const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const sha = v => crypto.createHash('sha256').update(String(v)).digest('hex');
+
+// People: the access-key holder is the owner (admin). Admins invite others with a one-time
+// link (24 h); each person gets their own device cookie, stored here only as a hash, so
+// removing a person signs that device out at once. Roles: admin (everything) or viewer
+// (cameras, history, sirens; no layout or people changes).
+const USERS_FILE = process.env.HOMECAM_DASH_USERS || path.join(HOME, 'homecam', 'dashboard-users.json');
+const OWNER = { id: 'owner', name: 'Owner', role: 'admin' };
+function readUsers() {
+  try { const u = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8')); return { people: u.people || [], invites: (u.invites || []).filter(i => i.expires > Date.now()) }; }
+  catch { return { people: [], invites: [] }; }
+}
+function writeUsers(u) { fs.writeFileSync(USERS_FILE, JSON.stringify(u, null, 1), { mode: 0o600 }); }
+const seen = new Map();   // id -> last time lastSeen was written
+function paired(req) {
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const [k, v] = part.trim().split('=');
+    if (k !== COOKIE || !v) continue;
+    if (same(v, SESSION)) return OWNER;
+    if (v.startsWith('u.')) {
+      const h = sha(v), u = readUsers(), p = u.people.find(x => same(x.sess, h));
+      if (!p) return null;
+      if (Date.now() - (seen.get(p.id) || 0) > 600000) { seen.set(p.id, Date.now()); p.lastSeen = Date.now(); writeUsers(u); }
+      return { id: p.id, name: p.name, role: p.role };
+    }
+  }
+  return null;
+}
+// Tailscale sign-in: anyone reaching the dashboard over Tailscale is identified by the
+// account they signed in to Tailscale with (Google, Apple, Microsoft...). The tailnet owner is
+// the owner here; other people get in only if an admin added their email.
+const { execFile } = require('child_process');
+const TS = process.env.HOMECAM_TAILSCALE || '/Applications/Tailscale.app/Contents/MacOS/Tailscale';
+const whoCache = new Map();   // ip -> { at, login }
+const tsRun = args => new Promise(r => execFile(TS, args, { timeout: 4000, env: { ...process.env, TAILSCALE_BE_CLI: '1' } }, (e, out) => r(e ? null : out)));
+let ownerLogin = null, selfNode = null, selfIP = null, selfDNS = null;
+async function tsSelf() {
+  const out = await tsRun(['status', '--json']);
+  try { const j = JSON.parse(out); selfNode = j.Self.ID; selfIP = (j.Self.TailscaleIPs || [])[0] || null; selfDNS = (j.CertDomains || [])[0] || null; ownerLogin = (j.User[j.Self.UserID] || {}).LoginName?.toLowerCase() || null; } catch {}
+}
+tsSelf(); setInterval(tsSelf, 3600e3);
+async function tsLogin(req) {
+  let ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  const local = ip === '127.0.0.1' || ip === '::1';
+  // `tailscale serve` adds the visitor's own login (absent for shared-in devices: whois below).
+  if (local && req.headers['tailscale-user-login']) return String(req.headers['tailscale-user-login']).toLowerCase();
+  // Behind `tailscale serve` (HTTPS) the request arrives from this computer; Tailscale passes the
+  // visitor's tailnet address in X-Forwarded-For. Only trusted when the connection is local.
+  if (local && req.headers['x-forwarded-for']) ip = String(req.headers['x-forwarded-for']).split(',').pop().trim();
+  if (!/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip)) return null;
+  const hit = whoCache.get(ip);
+  if (hit && Date.now() - hit.at < 300e3) return hit.login;
+  const out = await tsRun(['whois', '--json', ip]);
+  let login = null;
+  try { login = JSON.parse(out).UserProfile.LoginName.toLowerCase(); } catch (e) { console.log(new Date().toISOString(), 'whois failed for', ip, out ? 'bad output: ' + String(out).slice(0, 300).replace(/\s+/g, ' ') : 'no output'); }
+  whoCache.set(ip, { at: Date.now(), login });
+  return login;
+}
+async function identify(req) {
+  const c = paired(req);
+  if (c) return c;
+  const login = await tsLogin(req);
+  if (!login) return null;
+  if (login === ownerLogin) return { ...OWNER, email: login };
+  const u = readUsers(), p = u.people.find(x => x.email === login);
+  if (!p) return null;
+  if (Date.now() - (seen.get(p.id) || 0) > 600000) { seen.set(p.id, Date.now()); p.lastSeen = Date.now(); if (!p.device) p.device = /iPhone/.test(req.headers['user-agent'] || '') ? 'iPhone' : 'Device'; writeUsers(u); }
+  return { id: p.id, name: p.name, role: p.role, email: p.email };
+}
+const TS_TOKEN_FILE = path.join(HOME, 'homecam', '.tailscale-api');
+async function tsInvite(email) {
+  let token; try { token = fs.readFileSync(TS_TOKEN_FILE, 'utf8').trim(); } catch { return { sent: false, why: 'no-token' }; }
+  if (!selfNode) await tsSelf();
+  try {
+    const r = await fetch(`https://api.tailscale.com/api/v2/device/${encodeURIComponent(selfNode)}/device-invites`, {
+      method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify([{ email, multiUse: false, allowExitNode: false }]) });
+    if (!r.ok) return { sent: false, why: 'tailscale said ' + r.status };
+    return { sent: true };
+  } catch (e) { return { sent: false, why: String(e.message || e) }; }
+}
+const selfAddress = () => selfDNS ? `https://${selfDNS}` : selfIP ? `http://${selfIP}:${PORT}` : null;
+const cleanEmail = e => { e = String(e || '').trim().toLowerCase(); return /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/.test(e) ? e : null; };
+
+const cleanName = n => String(n || '').replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 40);
+function body(req, max, cb) {
+  let b = '';
+  req.on('data', c => { b += c; if (b.length > max) req.destroy(); });
+  req.on('end', () => { let j; try { j = JSON.parse(b); } catch { j = null; } cb(j); });
+}
+let failures = [];   // timestamps of failed pairing attempts (global brute-force brake)
+const LOCKED_PAGE = `<!DOCTYPE html><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Locked</title><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest"><body style="margin:0;display:grid;place-items:center;height:100vh;background:#0f1115;color:#e9ecf1;font:16px -apple-system,sans-serif;text-align:center">
+<div><div style="font-size:44px">🔒</div><h2>This dashboard is locked</h2><p style="color:#9aa3b2;max-width:320px">Open your private pairing link on this device once to unlock it.</p></div>`;
+const SECURITY_HEADERS = {
+  'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+  'content-security-policy': "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+};
+
+let live = null;
+try { live = require('./snapshots'); } catch { /* @scrypted/client not installed: timeline only */ }
+const camsettings = require('./camsettings');
+const around = require('./around');
+let labeler = null, livestream = null, talk = null;
+if (live) { try { livestream = require('./livestream'); talk = require('./talk'); } catch {} }
+if (live && process.env.HOMECAM_LABELS !== '0') { try { labeler = require('./labeler'); if (process.env.HOMECAM_LABELS !== 'readonly') labeler.start(live.connect); } catch (e) { console.log('labeler off:', e.message); } }
+
+// Merge the live alert log with labelled camera clips: alerts get labels and a thumbnail,
+// and clips with no alert (snoozed camera, missed push, linked recording) still appear.
+function merged() {
+  const { events, cameras } = parse();
+  const clips = labeler ? Object.entries(labeler.clips()) : [];
+  const used = new Set();
+  const out = events.map(e => {
+    // the camera's own clip first; otherwise a live-view recording that was running at that moment
+    const hit = clips.find(([id, r]) => !r.live && !used.has(id) && r.camera === e.camera && Math.abs(r.start - e.start) < 90e3)
+      || clips.find(([, r]) => r.live && r.camera === e.camera && e.start >= r.start - 5e3 && e.start <= r.start + r.dur + 5e3);
+    if (!hit) return e;
+    used.add(hit[0]);
+    const [id, r] = hit;
+    const at = r.live ? Math.max(0, Math.round((e.start - r.start) / 1000) - 3) : 0;   // where in the recording this moment starts
+    return { ...e, labels: r.labels, clip: id, thumb: !!r.thumb, at, duringLive: !!r.live, end: e.end || r.start + r.dur };
+  });
+  for (const [id, r] of clips) {
+    if (used.has(id) || r.live) continue;
+    out.push({ camera: r.camera, type: r.kind === 'ding' ? 'doorbell' : r.kind === 'on_demand_link' ? 'linked' : 'motion',
+      start: r.start, end: r.start + r.dur, labels: r.labels, clip: id, thumb: !!r.thumb, src: 'clip' });
+  }
+  out.sort((a, b) => b.start - a.start);
+  return { events: applySettings(out), cameras };
+}
+
+// Each camera's zones, sensitivity and "show" choices, applied every time so changes reach
+// past events too (for clips whose detection positions were saved).
+function applySettings(events) {
+  const store = labeler ? labeler.clips() : {};
+  const opts = new Map();
+  const now = Date.now();
+  return events.filter(e => {
+    let o = opts.get(e.camera);
+    if (!o) { const cs = camsettings.get(e.camera); o = { cs, opt: camsettings.options(cs) }; opts.set(e.camera, o); }
+    const r = e.clip && store[e.clip];
+    const again = r ? labeler.relabel(r, o.opt) : null;
+    let labels = again || e.labels || {};
+    labels = Object.fromEntries(Object.entries(labels).filter(([k]) => o.cs.show[k] !== false));
+    e.labels = labels;
+    if (e.type === 'doorbell' || o.cs.show.motion || Object.keys(labels).length) return true;
+    // "plain motion" is hidden only once we know nothing was detected
+    const settled = r ? !!r.labeled : now - e.start > 15 * 60e3;
+    return !settled;
+  });
+}
+
+// "2026-01-01 18:02:55 i Driveway motionDetected: true"
+const LINE = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \S+ (.+?) (motionDetected|binaryState): (\S+)/;
+
+function parse() {
+  let text = '';
+  try { text = fs.readFileSync(LOG, 'utf8'); } catch { return { events: [], cameras: {} }; }
+  const open = {};          // camera -> index of open motion event
+  const events = [];
+  const cameras = {};
+  for (const raw of text.split('\n')) {
+    const m = LINE.exec(raw);
+    if (!m) continue;
+    const [, ts, cam, kind, val] = m;
+    const t = new Date(ts.replace(' ', 'T')).getTime();
+    const c = cameras[cam] || (cameras[cam] = { name: cam, lastEvent: null, motion: false, doorbell: false });
+    if (kind === 'binaryState') {
+      c.doorbell = true;
+      if (val === 'true') { events.push({ camera: cam, type: 'doorbell', start: t, end: t }); c.lastEvent = t; }
+      continue;
+    }
+    if (val === 'true') {
+      open[cam] = events.push({ camera: cam, type: 'motion', start: t, end: null }) - 1;
+      c.motion = true; c.lastEvent = t;
+    } else {
+      if (open[cam] !== undefined) { events[open[cam]].end = t; delete open[cam]; }
+      c.motion = false;
+    }
+  }
+  return { events: events.reverse(), cameras };
+}
+
+// Every camera Scrypted has set up, even ones with no events yet. Read from Scrypted's
+// own log and remembered in cameras.json so the list survives log rotation.
+const SCRYPTED_LOG = process.env.HOMECAM_SCRYPTED_LOG || path.join(HOME, 'homecam', 'scrypted.log');
+const KNOWN_FILE = path.join(HOME, 'homecam', 'cameras.json');
+function knownNames(extra) {
+  let known = [];
+  try { known = JSON.parse(fs.readFileSync(KNOWN_FILE, 'utf8')); } catch {}
+  const set = new Set(known);
+  try {
+    const re = /Rebroadcast Plugin auto enabling mixin for (.+)$/gm;
+    const text = fs.readFileSync(SCRYPTED_LOG, 'utf8');
+    for (let m; (m = re.exec(text));) set.add(m[1].trim());
+  } catch {}
+  for (const n of extra || []) set.add(n);
+  const list = [...set].sort();
+  if (list.length !== known.length) { try { fs.writeFileSync(KNOWN_FILE, JSON.stringify(list)); } catch {} }
+  return list;
+}
+
+// Dashboard layout (camera order, hidden cameras, tile size) shared by every paired device.
+const PREFS_FILE = path.join(HOME, 'homecam', 'dashboard-prefs.json');
+const DEFAULT_PREFS = { order: [], hidden: [], columns: 2, showActivity: true };
+function readPrefs() {
+  try { return { ...DEFAULT_PREFS, ...JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8')) }; } catch { return { ...DEFAULT_PREFS }; }
+}
+function cleanPrefs(p) {
+  const names = v => Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.length <= 100).slice(0, 100) : [];
+  return {
+    order: names(p.order),
+    hidden: names(p.hidden),
+    columns: [1, 2, 3].includes(p.columns) ? p.columns : 2,
+    showActivity: p.showActivity !== false,
+  };
+}
+
+function json(res, code, body) {
+  const s = JSON.stringify(body);
+  res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(s);
+}
+
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+  if (url.pathname === '/health') return json(res, 200, { ok: true });
+  const icon = url.pathname.slice(1);
+  if (ICONS.has(icon)) {
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
+    return fs.createReadStream(iconPath(icon)).pipe(res);
+  }
+  if (url.pathname === '/manifest.webmanifest') {
+    const b = brand();
+    res.writeHead(200, { 'content-type': 'application/manifest+json' });
+    return res.end(JSON.stringify({ name: b.name, short_name: b.short, start_url: '/', display: 'standalone',
+      background_color: '#0f1115', theme_color: '#0f1115',
+      icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }] }));
+  }
+  if (url.pathname === '/join') {
+    const now = Date.now();
+    failures = failures.filter(t => now - t < 60000);
+    if (failures.length >= 5) { res.writeHead(429); return res.end('Too many attempts. Wait a minute.'); }
+    const u = readUsers(), h = sha(url.searchParams.get('c') || ''), inv = u.invites.find(i => same(i.hash, h));
+    if (!inv) {
+      failures.push(now);
+      res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(LOCKED_PAGE.replace('Open your private pairing link on this device once to unlock it.', 'This invite link has expired or was already used. Ask for a new one.'));
+    }
+    const token = 'u.' + crypto.randomBytes(32).toString('hex');
+    u.invites = u.invites.filter(i => i !== inv);
+    u.people.push({ id: crypto.randomBytes(6).toString('hex'), name: inv.name, role: inv.role, sess: sha(token), created: now, lastSeen: now,
+      device: (req.headers['user-agent'] || '').includes('iPhone') ? 'iPhone' : (req.headers['user-agent'] || '').includes('Android') ? 'Android' : (req.headers['user-agent'] || '').includes('Mac') ? 'Mac' : 'Device' });
+    writeUsers(u);
+    console.log(new Date().toISOString(), 'joined:', inv.name, inv.role);
+    res.writeHead(303, { location: '/', 'set-cookie': `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000` });
+    return res.end();
+  }
+  if (url.pathname === '/pair') {
+    const now = Date.now();
+    failures = failures.filter(t => now - t < 60000);
+    if (failures.length >= 5) { res.writeHead(429); return res.end('Too many attempts. Wait a minute.'); }
+    if (!same(url.searchParams.get('k') || '', KEY)) {
+      failures.push(now);
+      res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' }); return res.end(LOCKED_PAGE);
+    }
+    res.writeHead(303, { location: '/', 'set-cookie': `${COOKIE}=${SESSION}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000` });
+    return res.end();
+  }
+  const me = await identify(req);
+  if (!me) {
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/snap/')) return json(res, 401, { error: 'locked' });
+    res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    return res.end(LOCKED_PAGE);
+  }
+  const admin = me.role === 'admin';
+  if (url.pathname === '/api/me') {
+    // admins also see which version is running (written by the auto-deploy job)
+    if (admin) { try { const d = JSON.parse(fs.readFileSync(path.join(HOME, 'homecam', 'autodeploy.json'), 'utf8'));
+      return json(res, 200, { ...me, version: { sha: (d.deployed || '').slice(0, 7), at: d.deployedAt || null, checked: d.checked || null, problem: d.lastError || null } }); } catch {} }
+    return json(res, 200, me);
+  }
+  if (url.pathname.startsWith('/api/users')) {
+    if (!admin) return json(res, 403, { error: 'admins only' });
+    if (url.pathname === '/api/users' && req.method === 'GET') {
+      const u = readUsers();
+      let tokenSet = false; try { tokenSet = fs.statSync(TS_TOKEN_FILE).size > 10; } catch {}
+      return json(res, 200, { people: u.people.map(({ sess, ...p }) => p), invites: u.invites.map(({ hash, ...i }) => i), owner: ownerLogin, inviteEmails: tokenSet, address: selfAddress() });
+    }
+    if (req.method !== 'POST' || !(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 400, { error: 'bad request' });
+    return body(req, 1000, async j => {
+      if (!j) return json(res, 400, { error: 'bad json' });
+      const u = readUsers();
+      if (url.pathname === '/api/users/email') {
+        const email = cleanEmail(j.email), role = j.role === 'admin' ? 'admin' : 'viewer';
+        if (!email) return json(res, 400, { error: 'That email does not look right.' });
+        if (email === ownerLogin || u.people.some(x => x.email === email)) return json(res, 400, { error: 'That person already has access.' });
+        const name = cleanName(j.name) || email.split('@')[0];
+        u.people.push({ id: crypto.randomBytes(6).toString('hex'), email, name, role, created: Date.now(), lastSeen: null, by: me.name });
+        writeUsers(u);
+        const inv = await tsInvite(email);
+        console.log(new Date().toISOString(), 'added', email, role, 'by', me.name, inv.sent ? 'tailscale invite sent' : 'no invite: ' + inv.why);
+        return json(res, 200, { ok: true, invite: inv, address: selfAddress(), name });
+      }
+      if (url.pathname === '/api/users/resend') {
+        const p = u.people.find(x => x.id === j.id && x.email);
+        if (!p) return json(res, 400, { error: 'not found' });
+        return json(res, 200, { invite: await tsInvite(p.email), address: selfAddress() });
+      }
+      if (url.pathname === '/api/users/invite') {
+        const name = cleanName(j.name), role = j.role === 'admin' ? 'admin' : 'viewer';
+        if (!name) return json(res, 400, { error: 'name needed' });
+        if (u.invites.length >= 10) return json(res, 400, { error: 'too many open invites' });
+        const code = crypto.randomBytes(24).toString('base64url');
+        u.invites.push({ hash: sha(code), name, role, expires: Date.now() + 864e5, by: me.name });
+        writeUsers(u);
+        console.log(new Date().toISOString(), 'invite created for', name, role, 'by', me.name);
+        return json(res, 200, { path: '/join?c=' + code, name, role });
+      }
+      const p = u.people.find(x => x.id === j.id);
+      if (url.pathname === '/api/users/remove') {
+        if (p) u.people = u.people.filter(x => x !== p); else u.invites = u.invites.filter(i => !(i.name === j.name && i.expires === j.expires));
+        writeUsers(u);
+        console.log(new Date().toISOString(), 'removed', p ? p.name : 'invite', 'by', me.name);
+        return json(res, 200, { ok: true });
+      }
+      if (url.pathname === '/api/users/role' && p) {
+        p.role = j.role === 'admin' ? 'admin' : 'viewer'; writeUsers(u);
+        return json(res, 200, { ok: true });
+      }
+      return json(res, 400, { error: 'bad request' });
+    });
+  }
+  const th = /^\/thumb\/(\d{5,30})\.jpg$/.exec(url.pathname);
+  if (th && labeler) {
+    const f = labeler.thumbPath(th[1]);
+    if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=604800' });
+    return fs.createReadStream(f).pipe(res);
+  }
+  const cl = /^\/clip\/(\d{5,30})$/.exec(url.pathname);
+  if (cl && labeler) {
+    // Served from the local cache with byte ranges (iPhone needs them); a clip that is
+    // still downloading streams as its bytes arrive.
+    try {
+      const st = await labeler.stream(cl[1]);
+      if (!st) { res.writeHead(404); return res.end('clip not found'); }
+      const size = st.size, m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+      let start = 0, end = size - 1;
+      if (m) { start = m[1] ? +m[1] : size - +m[2]; end = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1; }
+      if (m && !m[2] && st.file.endsWith('.part')) end = Math.min(end, start + 2 * 1024 * 1024 - 1);   // still downloading: hand out what is arriving
+      if (start >= size || start < 0) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end(); }
+      if (!(await st.ready(end))) { res.writeHead(504); return res.end('clip still loading'); }
+      res.writeHead(m ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': end - start + 1,
+        ...(m ? { 'content-range': `bytes ${start}-${end}/${size}` } : {}), 'cache-control': 'private, max-age=3600' });
+      return fs.createReadStream(st.file, { start, end }).pipe(res);
+    } catch (e) { res.writeHead(502); return res.end('clip unavailable'); }
+  }
+  const lf = /^\/live\/([\w-]{1,40})\/stream\.mp4$/.exec(url.pathname);
+  if (lf && livestream) {
+    try { return await livestream.pipe(live.connect, lf[1], res, err => { if (err) console.log(new Date().toISOString(), 'live-direct', lf[1], err.slice(0, 200)); }); }
+    catch (e) { console.log(new Date().toISOString(), 'live-direct', lf[1], String(e.message || e).slice(0, 200)); res.writeHead(503); return res.end('live unavailable'); }
+  }
+  const lv = /^\/live\/([\w-]{1,40})\/(index\.m3u8|s\d{5}\.ts)$/.exec(url.pathname);
+  if (lv && livestream) {
+    try {
+      const f = await livestream.file(live.connect, lv[1], lv[2]);
+      res.writeHead(200, { 'content-type': lv[2].endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t', 'cache-control': 'no-store' });
+      return fs.createReadStream(f).pipe(res);
+    } catch (e) { console.log(new Date().toISOString(), 'live', lv[1], String(e.message || e).slice(0, 200)); res.writeHead(503); return res.end('live unavailable'); }
+  }
+  if (url.pathname.startsWith('/api/talk/') && req.method === 'POST' && talk) {
+    if (url.pathname === '/api/talk/chunk') {
+      const parts = []; let n = 0;
+      req.on('data', c => { n += c.length; if (n > 65536) req.destroy(); else parts.push(c); });
+      return req.on('end', () => json(res, talk.chunk(url.searchParams.get('t') || '', Buffer.concat(parts)) ? 200 : 410, {}));
+    }
+    return body(req, 300, async j => {
+      if (!j) return json(res, 400, { error: 'bad json' });
+      if (url.pathname === '/api/talk/start') {
+        try {
+          const id = String(j.id || '');
+          if (!/^[\w-]{1,40}$/.test(id)) throw new Error('bad camera');
+          // Some cloud cameras (Ring, for one) take talk audio only during a live call: make sure live view is up first.
+          if (livestream) await livestream.file(live.connect, id, 'index.m3u8');
+          let token, err;
+          for (let i = 0; i < 4 && !token; i++) {
+            try { token = await talk.start(live.connect, id); } catch (e) { err = e; if (!/call/i.test(String(e.message))) break; await new Promise(r => setTimeout(r, 1500)); }
+          }
+          if (!token) throw err; console.log(new Date().toISOString(), 'talk on', j.id, 'by', me.name); return json(res, 200, { token }); }
+        catch (e) { console.log(new Date().toISOString(), 'talk failed', j.id, String(e.message || e).slice(0, 160)); return json(res, 502, { error: String(e.message || e).slice(0, 160) }); }
+      }
+      if (url.pathname === '/api/talk/stop') { await talk.stop(String(j.token || '')); console.log(new Date().toISOString(), 'talk off by', me.name); return json(res, 200, { ok: true }); }
+      return json(res, 400, { error: 'bad request' });
+    });
+  }
+  if (url.pathname === '/api/labeler') return json(res, 200, labeler ? labeler.status() : { off: true });
+  if (url.pathname === '/api/events') {
+    const { events, cameras } = merged();
+    const limit = Math.min(+(url.searchParams.get('limit') || 500), 5000);
+    return json(res, 200, {
+      now: Date.now(),
+      scrypted: `https://${req.headers.host ? req.headers.host.split(':')[0] : 'localhost'}:${SCRYPTED_PORT}/`,
+      cameras: Object.values(cameras).sort((a, b) => a.name.localeCompare(b.name)),
+      events: events.slice(0, limit),
+      total: events.length,
+    });
+  }
+  if (url.pathname === '/api/clientlog' && req.method === 'POST') {
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 4000) req.destroy(); });
+    return req.on('end', () => {
+      console.log(new Date().toISOString(), 'client error:', body.replace(/[^\x20-\x7e]/g, ' ').slice(0, 1500), '|', (req.headers['user-agent'] || '').slice(0, 160));
+      json(res, 200, { ok: true });
+    });
+  }
+  if (url.pathname === '/api/prefs') {
+    if (req.method === 'GET') return json(res, 200, readPrefs());
+    if (!admin) return json(res, 403, { error: 'admins only' });
+    if (req.method !== 'POST' || !(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 400, { error: 'bad request' });
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 20000) req.destroy(); });
+    return req.on('end', () => {
+      try {
+        const prefs = cleanPrefs(JSON.parse(body));
+        fs.writeFileSync(PREFS_FILE, JSON.stringify(prefs, null, 1));
+        json(res, 200, prefs);
+      } catch { json(res, 400, { error: 'bad json' }); }
+    });
+  }
+  if (url.pathname === '/api/around' && req.method === 'GET') {
+    return around.feed(url.searchParams.get('fresh') === '1' && admin)
+      .then(d => json(res, 200, d)).catch(e => json(res, 200, { ...around.config(), items: [], errors: [String(e.message || e)] }));
+  }
+  // Alert texts forwarded by a phone shortcut (any signed-in person; the phone is known by its Tailscale sign-in).
+  if (url.pathname === '/api/around/inbox' && req.method === 'POST') {
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 8000) req.destroy(); });
+    return req.on('end', () => {
+      let j = {};
+      try { j = (req.headers['content-type'] || '').includes('json') ? JSON.parse(body) : { text: body }; } catch { j = { text: body }; }
+      try { const r = around.addText(j.text || j.message || j.body, j.from || j.sender, me.name); console.log(new Date().toISOString(), 'alert text received via', me.name); json(res, 200, r); }
+      catch (e) { json(res, 400, { error: String(e.message || e) }); }
+    });
+  }
+  if (url.pathname === '/api/around/config') {
+    if (!admin) return json(res, 403, { error: 'admins only' });
+    if (req.method !== 'POST' || !(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 400, { error: 'bad request' });
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 10000) req.destroy(); });
+    return req.on('end', async () => {
+      try { const saved = await around.setConfig(JSON.parse(body)); console.log(new Date().toISOString(), 'around-you settings saved by', me.name); json(res, 200, saved); }
+      catch (e) { json(res, 400, { error: String(e.message || e).slice(0, 100) }); }
+    });
+  }
+  if (url.pathname === '/api/camsettings') {
+    if (req.method === 'GET') {
+      const names = knownNames(Object.keys(parse().cameras));
+      return json(res, 200, { cameras: camsettings.all(names), levels: Object.keys(camsettings.LEVELS), before: camsettings.BEFORE, after: camsettings.AFTER });
+    }
+    if (!admin) return json(res, 403, { error: 'admins only' });
+    if (req.method !== 'POST' || !(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 400, { error: 'bad request' });
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 20000) req.destroy(); });
+    return req.on('end', () => {
+      try {
+        const j = JSON.parse(body);
+        const names = knownNames(Object.keys(parse().cameras));
+        if (typeof j.camera !== 'string' || !names.includes(j.camera)) return json(res, 400, { error: 'unknown camera' });
+        const saved = camsettings.set(j.camera, j.settings);
+        console.log(new Date().toISOString(), 'camera settings saved for', j.camera, 'by', me.name);
+        json(res, 200, saved);
+      } catch { json(res, 400, { error: 'bad json' }); }
+    });
+  }
+  if (url.pathname === '/api/devices') {
+    const { events, cameras } = parse();
+    const dayAgo = Date.now() - 864e5;
+    const fromLog = name => {
+      const c = cameras[name] || {};
+      return { lastEvent: c.lastEvent || null, motion: !!c.motion,
+               last24h: events.filter(e => e.camera === name && e.start >= dayAgo).length };
+    };
+    const finish = (list, linked, error) => json(res, 200, { linked, error, devices: list });
+    const all = knownNames(Object.keys(cameras));
+    if (!live) return finish(all.map(n => ({ name: n, ...fromLog(n) })), false, 'not linked');
+    return live.devices()
+      .then(list => {
+        const names = new Set(list.map(d => d.name));
+        const extra = all.filter(n => !names.has(n)).map(n => ({ name: n }));
+        finish([...list, ...extra].map(d => ({ ...d, ...fromLog(d.name) })).sort((a, b) => a.name.localeCompare(b.name)), true, null);
+      })
+      .catch(e => finish(all.map(n => ({ name: n, ...fromLog(n) })), false, String(e.message || e)));
+  }
+  if (url.pathname === '/api/sirens' && req.method === 'GET') {
+    if (!live) return json(res, 200, { sirens: [] });
+    return live.sirens().then(list => json(res, 200, { sirens: list })).catch(() => json(res, 200, { sirens: [] }));
+  }
+  if (url.pathname === '/api/siren' && req.method === 'POST') {
+    if (!live || !(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 400, { error: 'bad request' });
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 500) req.destroy(); });
+    return req.on('end', async () => {
+      let id, on;
+      try { ({ id, on } = JSON.parse(body)); } catch { return json(res, 400, { error: 'bad json' }); }
+      if (typeof on !== 'boolean' || typeof id !== 'string') return json(res, 400, { error: 'bad request' });
+      try {
+        const list = await live.sirens();
+        const targets = id === 'all' ? list.map(s => s.id) : [id];
+        const results = await Promise.allSettled(targets.map(t => live.setSiren(t, on)));
+        const ok = results.filter(r => r.status === 'fulfilled').length;
+        console.log(new Date().toISOString(), 'siren', on ? 'ON' : 'off', 'by', me.name, id === 'all' ? 'all' : (list.find(s => s.id === id) || {}).name || id,
+          `${ok}/${targets.length}`, '|', (req.headers['user-agent'] || '').slice(0, 80));
+        json(res, ok ? 200 : 502, { ok, total: targets.length });
+      } catch (e) { json(res, 502, { error: String(e.message || e) }); }
+    });
+  }
+  if (url.pathname === '/api/live') {
+    if (!live) return json(res, 200, { enabled: false, cameras: [], error: 'snapshots not installed' });
+    return live.cameras()
+      .then(cams => json(res, 200, { enabled: true, cameras: cams }))
+      .catch(e => json(res, 200, { enabled: false, cameras: [], error: String(e.message || e) }));
+  }
+  const snap = /^\/snap\/([\w-]+)\.jpg$/.exec(url.pathname);
+  if (snap && live) {
+    return live.snapshot(snap[1], url.searchParams.get('fresh') === '1')
+      .then(buf => { res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' }); res.end(buf); })
+      .catch(() => { res.writeHead(503); res.end(); });
+  }
+  if ((url.pathname === '/' || url.pathname === '/index.html') && selfDNS && /^100\.\d+\.\d+\.\d+(:\d+)?$/.test(req.headers.host || '')) {
+    res.writeHead(302, { location: `https://${selfDNS}/` }); return res.end();
+  }
+  if (url.pathname === '/' || url.pathname === '/index.html') {
+    const b = brand();
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+    return res.end(fs.readFileSync(PAGE, 'utf8').replace(/Self Home Security/g, b.name).replace('content="Home"', `content="${b.short}"`)
+      .replace("'__MAKER_APP__'", () => JSON.stringify(b.makerApp)).replace("'__NEIGHBORHOOD_URL__'", () => JSON.stringify(b.neighborhood)));
+  }
+  res.writeHead(404); res.end('not found');
+}).listen(PORT, BIND, () => console.log(`dashboard on ${BIND}:${PORT}, reading ${LOG}`));

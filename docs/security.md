@@ -1,0 +1,16 @@
+# Security checklist
+
+- **The dashboard is locked.** Every page, API call and snapshot needs a paired-device cookie. On first start it creates a random 256-bit access key in `~/homecam/.dashboard-key` (readable only by you). To pair a phone or laptop, open `http://<computer-name>.local:8090/pair?k=<key>` on it once; the key is checked in constant time, wrong guesses are rate-limited, and the cookie is HttpOnly and SameSite=Strict. To sign every device out, delete the key file and restart the dashboard. The pages also send strict security headers (no framing, no referrer, locked-down content policy).
+- **Each person gets their own access.** The key holder is the owner (admin). From the 👥 People screen an admin creates a one-time invite link (valid 24 hours) for a named person as **Viewer** (cameras, history, live view, sirens) or **Admin** (also layout and people). Each device's cookie is stored only as a hash in `~/homecam/dashboard-users.json` (readable only by you), and removing a person signs their device out immediately. Invites, joins, removals and every siren use are written to the dashboard log.
+- **Secure address with Tailscale sign-in.** `tailscale serve --bg --https=443 http://127.0.0.1:8090` puts the dashboard on `https://<computer>.<tailnet>.ts.net`, reachable only from your tailnet (turn on HTTPS certificates in the Tailscale admin first; the machine name is published in public certificate logs, so keep it generic). The dashboard trusts Tailscale's identity headers only on connections from the computer itself, recognises the tailnet owner as admin and lets in only emails an admin added. HTTPS is also what lets phones use the microphone for Talk.
+- **Talk and sound are off by default.** Recordings and live view start muted; the microphone is used only while Talk is switched on, and stops when you leave the page or after 8 seconds without audio. Every talk session is logged with who started it.
+- **Never port-forward** the camera computer or Scrypted. For remote access, use **Tailscale** (a private network, with nothing opened on the router).
+- **Manage it over SSH with a key**, not a password. Use a dedicated key for this machine (`IdentitiesOnly yes`).
+- **Use a strong, unique account password**, and change it after setup if anyone else knew it.
+- **Turn on firewall stealth mode**, and remove leftover remote-access tools that run as background services.
+- **Keep camera credentials in Scrypted's own database** (`~/.scrypted`). Never put them in a repo or a script.
+- **Encrypt backups before they leave the house** with rclone crypt. Scope the cloud token to a single bucket, and keep the bucket private with no public URL.
+- **Watch sign-in emails** from your camera provider. The plugin's sign-in should come from your home IP. If one comes from anywhere else, remove that device and change the password.
+- **Verify what you download.** Node is checksum-verified. Prefer notarized apps; check them with `spctl -a -vv /Applications/App.app`.
+- **Patch on your schedule.** Automatic macOS installs are off so the machine never reboots mid-recording. Apply updates by hand.
+- **Older Macs that no longer get macOS security updates** are fine for this job only because they stay off the open internet. Keep it that way.

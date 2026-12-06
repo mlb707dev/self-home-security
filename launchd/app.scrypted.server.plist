@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+ <key>Label</key><string>app.scrypted.server</string>
+ <key>RunAtLoad</key><true/>
+ <key>KeepAlive</key><true/>
+ <key>ProcessType</key><string>Background</string>
+ <key>Nice</key><integer>5</integer>
+ <key>ProgramArguments</key><array><string>__HOME__/homecam/node/bin/npx</string><string>-y</string><string>scrypted</string><string>serve</string></array>
+ <key>WorkingDirectory</key><string>__HOME__/.scrypted</string>
+ <key>StandardOutPath</key><string>__HOME__/homecam/scrypted.log</string>
+ <key>StandardErrorPath</key><string>__HOME__/homecam/scrypted.log</string>
+ <key>EnvironmentVariables</key><dict>
+  <key>NODE_OPTIONS</key><string>--dns-result-order=ipv4first</string>
+  <key>PATH</key><string>__HOME__/homecam/node/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  <key>HOME</key><string>__HOME__</string>
+ </dict>
+</dict></plist>

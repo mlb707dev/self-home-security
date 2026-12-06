@@ -1,0 +1,1306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Home">
+<title>Self Home Security</title>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --text:#e9ecf1; --mid:#9aa3b2; --blue:#3d8bfd; --cyan:#22d3ee; --green:#2fbf71; --amber:#f5a524; --red:#ef4444; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding:env(safe-area-inset-top) 0 calc(40px + env(safe-area-inset-bottom)); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:14px 16px 6px; max-width:1100px; margin:0 auto; }
+  h1 { font-size:19px; margin:0; display:flex; align-items:center; gap:9px; }
+  h1 img { width:28px; height:28px; border-radius:7px; }
+  .status { font-size:12px; color:var(--mid); display:flex; align-items:center; gap:6px; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--green); display:inline-block; flex:none; }
+  .dot.off { background:var(--red); }
+  main { max-width:1100px; margin:0 auto; padding:0 12px; }
+  h2.sec { font-size:12px; color:var(--mid); text-transform:uppercase; letter-spacing:.7px; margin:16px 4px 8px; display:flex; justify-content:space-between; align-items:center; }
+
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:10px; }
+  @media (max-width:640px) { .grid { grid-template-columns:repeat(var(--cols, 2), 1fr); gap:8px; } }
+  .grid.big { grid-template-columns:repeat(auto-fill, minmax(420px, 1fr)); }
+  .grid.small { grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); }
+  .gear { background:none; border:1px solid var(--line); color:var(--text); border-radius:999px; padding:6px 11px; font-size:13px; cursor:pointer; margin-left:10px; }
+  .row { display:flex; align-items:center; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:9px 10px; margin-bottom:6px; }
+  .row .nm { flex:1; font-weight:600; }
+  .row.hid .nm { color:var(--mid); text-decoration:line-through; }
+  .btn { background:#222733; border:1px solid var(--line); color:var(--text); border-radius:9px; min-width:38px; height:36px; font-size:16px; cursor:pointer; }
+  .btn:disabled { opacity:.3; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .seg button { background:var(--card); color:var(--text); border:0; padding:8px 14px; font-size:14px; cursor:pointer; }
+  .seg button.on { background:var(--blue); color:#fff; }
+  .opt { display:flex; justify-content:space-between; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:11px 12px; margin-bottom:6px; }
+  .tile { position:relative; border-radius:14px; overflow:hidden; background:linear-gradient(135deg,#132447,#0d1424); border:1px solid var(--line); aspect-ratio:16/9; cursor:pointer; }
+  .tile img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  .tile .ph { position:absolute; inset:0; display:grid; place-items:center; font-size:30px; opacity:.35; }
+  .tile .top { position:absolute; top:7px; left:8px; right:8px; display:flex; justify-content:flex-end; gap:4px; }
+  .tile .lbl { position:absolute; left:0; right:0; bottom:0; padding:22px 10px 8px; background:linear-gradient(transparent, rgba(0,0,0,.8)); }
+  .tile .nm { font-weight:700; font-size:14px; color:#fff; display:flex; align-items:center; gap:6px; }
+  .tile .sb { font-size:11.5px; color:#cfd6e2; margin-top:1px; }
+  .tile.off img { filter:grayscale(1) brightness(.5); }
+  .badge { font-size:10.5px; font-weight:800; padding:2px 7px; border-radius:999px; background:rgba(0,0,0,.55); color:#fff; white-space:nowrap; }
+  .badge.motion { background:var(--amber); color:#1b1200; }
+  .badge.off, .badge.batt-low { background:var(--red); }
+
+  .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:4px 0 10px; }
+  .chip { border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:999px; padding:7px 13px; font-size:13px; cursor:pointer; text-decoration:none; }
+  .chip.on { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .chip.primary { background:var(--blue); border-color:var(--blue); color:#fff; font-weight:700; padding:10px 18px; font-size:14px; }
+  input[type=search] { flex:1; min-width:150px; background:var(--card); border:1px solid var(--line); color:var(--text); border-radius:999px; padding:8px 14px; font-size:14px; outline:none; }
+  .day { color:var(--mid); font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.6px; margin:16px 4px 7px; }
+  .ev { display:flex; align-items:center; gap:12px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 13px; margin-bottom:6px; cursor:pointer; }
+  .ico { width:34px; height:34px; border-radius:10px; display:grid; place-items:center; font-size:17px; flex:none; background:rgba(245,165,36,.14); }
+  .ico.ring { background:rgba(61,139,253,.16); }
+  .ev .t { font-weight:600; }
+  .ev .m { color:var(--mid); font-size:13px; }
+  .thumb { width:64px; height:40px; border-radius:8px; object-fit:cover; flex:none; background:#0d1424; }
+  .ev .t { font-weight:700; } .ev .with { color:var(--mid); font-weight:500; font-size:13px; }
+  .tags { display:inline-flex; gap:4px; flex-wrap:wrap; vertical-align:middle; }
+  .tag { font-size:11px; font-weight:700; border-radius:6px; padding:1px 6px; background:#222733; color:var(--text); }
+  .tag.person { background:#3b2a07; color:#ffd58a; } .tag.vehicle { background:#0f2f4a; color:#9fd2ff; } .tag.animal { background:#173a26; color:#9ff0c0; } .tag.ring { background:#1d3a6b; color:#cfe1ff; }
+  .camchip { font-size:12px; color:var(--blue); background:none; border:0; padding:0 6px 0 0; cursor:pointer; }
+  .play { margin-left:6px; font-size:12px; color:var(--blue); text-decoration:none; white-space:nowrap; }
+  .ev .time { margin-left:auto; color:var(--mid); font-size:13px; text-align:right; white-space:nowrap; }
+  .empty { color:var(--mid); text-align:center; padding:30px 0; }
+  .more { display:block; margin:12px auto; }
+
+  .back { display:inline-flex; align-items:center; gap:4px; color:var(--blue); font-weight:600; text-decoration:none; padding:6px 4px; cursor:pointer; }
+  .hero { position:relative; border-radius:16px; overflow:hidden; background:linear-gradient(135deg,#132447,#0d1424); border:1px solid var(--line); aspect-ratio:16/9; margin-top:6px; }
+  .hero img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  .hero .ph { position:absolute; inset:0; display:grid; place-items:center; color:var(--mid); text-align:center; padding:20px; font-size:14px; }
+  .hero .stamp { position:absolute; left:10px; bottom:9px; font-size:12px; background:rgba(0,0,0,.6); padding:3px 8px; border-radius:8px; }
+  .camhead { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin:12px 2px 4px; flex-wrap:wrap; }
+  .camhead h3 { margin:0; font-size:21px; display:flex; align-items:center; gap:8px; }
+  .facts { color:var(--mid); font-size:13px; margin-top:3px; }
+  .warn { color:var(--amber); font-size:13px; margin:8px 2px; background:rgba(245,165,36,.08); border:1px solid rgba(245,165,36,.25); padding:9px 12px; border-radius:10px; }
+  .note { color:var(--mid); font-size:13px; margin:10px 2px; background:var(--card); border:1px solid var(--line); padding:10px 12px; border-radius:10px; }
+  .sos { white-space:nowrap; background:var(--red); border:0; color:#fff; border-radius:999px; padding:6px 11px; font-size:13px; font-weight:700; cursor:pointer; margin-left:8px; }
+  .alarmbar { position:sticky; top:0; z-index:20; background:var(--red); color:#fff; font-weight:700; display:flex; justify-content:space-between; align-items:center; padding:10px 14px; }
+  .alarmbar button { background:#fff; color:var(--red); border:0; border-radius:999px; padding:7px 14px; font-weight:800; font-size:14px; cursor:pointer; }
+  .sheetbg { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:30; display:flex; align-items:flex-end; justify-content:center; }
+  .sheet { background:var(--card); border:1px solid var(--line); border-radius:18px 18px 0 0; width:100%; max-width:520px; padding:18px 16px calc(18px + env(safe-area-inset-bottom)); }
+  .sheet h3 { margin:0 0 4px; font-size:18px; } .sheet p { color:var(--mid); margin:0 0 14px; font-size:13px; }
+  .big-btn { display:block; width:100%; text-align:center; border:0; border-radius:14px; padding:15px; font-size:16px; font-weight:700; margin-bottom:9px; cursor:pointer; text-decoration:none; box-sizing:border-box; }
+  .big-btn.red { background:var(--red); color:#fff; } .big-btn.arm { background:#fff; color:var(--red); }
+  .big-btn.dark { background:#222733; color:var(--text); border:1px solid var(--line); }
+  .chip.danger { border-color:var(--red); color:#ffb4b4; } .chip.danger.arm { background:var(--red); color:#fff; }
+  .gear[hidden] { display:none; }
+  @media (max-width:520px) { .glbl, #st { display:none; } .gear { margin-left:6px; padding:6px 9px; } .sos { margin-left:6px; padding:6px 9px; } header h1 { font-size:17px; } }
+  .person { display:flex; align-items:center; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:6px; }
+  .person .who { flex:1; min-width:0; } .person .who b { display:block; } .person .who span { color:var(--mid); font-size:12px; }
+  .role { font-size:11px; font-weight:700; border-radius:6px; padding:2px 7px; background:#222733; color:var(--mid); } .role.admin { background:#1d3a6b; color:#cfe1ff; }
+  .field { width:100%; box-sizing:border-box; background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:10px; padding:11px 12px; font-size:16px; margin-bottom:8px; }
+  .linkbox { word-break:break-all; background:var(--bg); border:1px dashed var(--line); border-radius:10px; padding:10px; font-size:12px; color:var(--mid); margin:8px 0; }
+  .hold { position:relative; overflow:hidden; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; touch-action:none; }
+  .hold::after { content:''; position:absolute; left:0; top:0; bottom:0; width:0; background:rgba(255,255,255,.28); }
+  .hold.holding::after { width:100%; transition:width var(--hold, 1.5s) linear; }
+  header { position:relative; }
+  header .pills { position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); display:flex; gap:6px; white-space:nowrap; }
+  @media (max-width:520px) { header .pills { top:auto; bottom:-2px; transform:translate(-50%, 100%); } header .sospill { font-size:11px; padding:3px 10px; } header { margin-bottom:18px; } }
+  .sospill.arm { background:var(--red); color:#fff; }
+  .sospill { border:1px solid var(--red); background:transparent; color:#ffb4b4; border-radius:999px; padding:4px 11px; font-size:12px; font-weight:700; text-transform:none; letter-spacing:0; cursor:pointer; }
+  .drow { touch-action:pan-y; } .drow.dragging { opacity:.95; transform:scale(1.02); box-shadow:0 8px 24px rgba(0,0,0,.5); border-color:var(--blue); position:relative; z-index:5; }
+  .handle { font-size:20px; color:var(--mid); padding:4px 8px; cursor:grab; touch-action:none; -webkit-user-select:none; user-select:none; }
+  .switch { width:46px; height:28px; border-radius:999px; background:#2b3140; border:0; position:relative; cursor:pointer; flex:none; }
+  .switch::after { content:''; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff; transition:left .15s; }
+  .switch.on { background:var(--green); } .switch.on::after { left:21px; }
+  .nb { display:flex; align-items:center; gap:12px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:6px; color:var(--text); text-decoration:none; }
+  .nb .i { font-size:22px; } .nb b { display:block; } .nb span { color:var(--mid); font-size:12px; }
+  .sheetbg.center { align-items:center; padding:12px; box-sizing:border-box; }
+  .sheetbg.center .sheet { border-radius:18px; transition:transform .2s ease, opacity .2s ease; touch-action:none; }
+  .grab { width:40px; height:5px; border-radius:3px; background:#3a4150; margin:-6px auto 10px; }
+  .holdlayer { position:absolute; left:0; right:0; top:52px; bottom:64px; z-index:2; -webkit-touch-callout:none; touch-action:none; }
+  .vwrap { position:relative; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  .speed { position:absolute; top:10px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.7); color:#fff; font-weight:800; border-radius:999px; padding:4px 12px; font-size:14px; display:none; pointer-events:none; }
+  .speed.on { display:block; }
+  .ctlrow { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .tog { border:1px solid var(--line); background:#222733; color:var(--text); border-radius:999px; padding:8px 14px; font-size:14px; font-weight:600; cursor:pointer; }
+  .tog.on { background:var(--blue); border-color:var(--blue); color:#fff; } .tog.talk.on { background:var(--red); border-color:var(--red); }
+  .bigx { display:none; }
+  .bigview { position:fixed !important; inset:0; z-index:200; aspect-ratio:auto !important; border-radius:0 !important; margin:0 !important; border:0 !important; background:#000; display:flex; align-items:center; justify-content:center; }
+  .bigview video { width:100% !important; height:100% !important; max-height:none !important; aspect-ratio:auto !important; object-fit:contain; border-radius:0 !important; }
+  .bigview .holdlayer { top:0; bottom:64px; }
+  .bigview .bigx { display:block; position:absolute; top:max(12px, env(safe-area-inset-top)); right:12px; z-index:3; width:44px; height:44px; border-radius:50%; border:0; background:rgba(0,0,0,.6); color:#fff; font-size:20px; }
+  .recbadge { display:inline-block; font-size:11px; font-weight:800; letter-spacing:.04em; color:#cfd6e4; background:#2b3140; border-radius:6px; padding:3px 8px; margin-bottom:6px; }
+  .camtabs { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 8px; }
+  .livebadge { position:absolute; left:10px; top:10px; z-index:2; background:var(--red); color:#fff; font-weight:800; font-size:13px; border-radius:6px; padding:4px 9px; letter-spacing:.03em; }
+  .livebar { display:none; }
+  body.islive .livebar { display:flex; position:sticky; top:0; z-index:50; justify-content:space-between; align-items:center; gap:10px; background:var(--red); color:#fff; font-weight:800; font-size:14px; padding:8px 14px; margin:0; animation:livepulse 2s ease-in-out infinite; }
+  body.islive .livebar button { background:#fff; color:var(--red); border:0; border-radius:999px; font-weight:800; padding:5px 12px; font-size:13px; }
+  @keyframes livepulse { 50% { background:#b3261e; } }
+  .camtop { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .camtop .back { margin:0; }
+  @media (max-width:520px) { .camtop { margin-top:6px; } }
+  .livebtn { display:block; width:100%; margin:10px 0 0; padding:15px; border-radius:14px; border:0; background:var(--blue); color:#fff; font-size:18px; font-weight:800; cursor:pointer; }
+  .livebtn.stop { background:#2b3140; }
+  .hero video::-webkit-media-controls { display:none !important; }
+  .player video { width:100%; border-radius:12px; background:#000; aspect-ratio:16/9; }
+  .qsum { color:var(--mid); font-size:13px; margin:2px 4px 8px; } .qsum b { color:var(--text); }
+  .hints { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 8px; } .hints .chip { font-size:12px; padding:5px 10px; }
+  .drawerbg { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:60; }
+  .drawer { position:fixed; top:0; bottom:0; right:0; width:min(300px, 84vw); background:var(--card); border-left:1px solid var(--line); z-index:61; padding:calc(14px + env(safe-area-inset-top)) 12px 20px; box-sizing:border-box; overflow-y:auto; }
+  .drawer h3 { margin:2px 6px 12px; font-size:17px; display:flex; justify-content:space-between; align-items:center; }
+  .drawer .mi { display:flex; align-items:center; gap:12px; width:100%; background:none; border:0; border-radius:10px; color:var(--text); font-size:16px; padding:12px 8px; cursor:pointer; text-align:left; text-decoration:none; box-sizing:border-box; }
+  .drawer .mi:active, .drawer .mi.on { background:#222733; } .drawer .mi .i { width:24px; text-align:center; font-size:19px; }
+  .drawer .mi span small { display:block; color:var(--mid); font-size:12px; }
+  .drawer .msec { font-size:11px; color:var(--mid); text-transform:uppercase; letter-spacing:.7px; margin:14px 8px 4px; }
+  .zwrap { position:relative; border-radius:12px; overflow:hidden; background:#000; border:1px solid var(--line); touch-action:manipulation; }
+  .zwrap img { display:block; width:100%; min-height:120px; }
+  .zwrap svg { position:absolute; inset:0; width:100%; height:100%; }
+  .zwrap.drawing { outline:2px solid var(--blue); cursor:crosshair; }
+  .zrow { display:flex; align-items:center; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:9px 12px; margin-bottom:6px; }
+  .zrow .sw { width:14px; height:14px; border-radius:4px; flex:none; } .zrow b { flex:1; font-weight:600; }
+  .setrow { display:flex; justify-content:space-between; align-items:center; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:11px 12px; margin-bottom:6px; }
+  .setrow span small { display:block; color:var(--mid); font-size:12px; }
+  .setrow { flex-wrap:wrap; } .setrow > span:first-child { flex:1 1 170px; min-width:0; } .setrow .seg { flex-wrap:wrap; max-width:100%; } .setrow .seg button { padding:7px 11px; font-size:13px; }
+  .arow { display:flex; gap:12px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:11px 12px; margin-bottom:6px; color:var(--text); text-decoration:none; }
+  .arow .i { font-size:20px; line-height:1.2; } .arow b { display:block; font-weight:600; font-size:14px; } .arow span { color:var(--mid); font-size:12px; }
+  .arow.alert { border-color:rgba(245,165,36,.45); background:rgba(245,165,36,.07); }
+  .arow.text { border-color:rgba(239,68,68,.45); background:rgba(239,68,68,.07); }
+  .atag { display:inline-block; font-size:10px; font-weight:800; letter-spacing:.03em; text-transform:uppercase; border-radius:5px; padding:2px 6px; margin:0 6px 3px 0; background:#222733; color:#cfd6e4; }
+  .atag.alert { background:#3b2a07; color:#ffd58a; } .atag.text { background:#4a1717; color:#ffb4b4; } .atag.news { background:#0f2f4a; color:#9fd2ff; } .atag.feed { background:#173a26; color:#9ff0c0; }
+  .applinks { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 10px; }
+  .ptr { position:fixed; left:50%; top:calc(8px + env(safe-area-inset-top)); z-index:70; transform:translate(-50%, -60px); background:var(--card); border:1px solid var(--line); color:var(--text); border-radius:999px; padding:7px 14px; font-size:13px; font-weight:600; box-shadow:0 6px 20px rgba(0,0,0,.4); pointer-events:none; transition:transform .15s; white-space:nowrap; }
+  .ptr.busy { transform:translate(-50%, 0); }
+  .savebar { position:sticky; bottom:0; padding:10px 0 calc(10px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, var(--bg) 30%); }
+</style>
+</head>
+<body>
+<div id="livebar" class="livebar"></div>
+<header>
+  <h1><img src="/icon-192.png" alt="">Self Home Security</h1>
+  <div class="pills"><button class="sospill" id="sospill" aria-label="Emergency: press and hold">🚨 Hold for SOS</button><span id="sirenslot" style="display:contents"></span></div>
+  <div class="status"><span id="dot" class="dot"></span><span id="st">connecting…</span><button class="gear" id="menu" aria-label="Menu">☰<span class="glbl"> Menu</span></button></div>
+</header>
+<div id="alarm"></div>
+<main id="app"></main>
+<script>
+function reportError(msg) {
+  try { fetch('/api/clientlog', { method:'POST', headers:{ 'content-type':'text/plain' }, body:String(msg).slice(0, 1500) }); } catch {}
+}
+window.addEventListener('error', e => reportError(`${e.message} @${e.lineno}:${e.colno} hash=${location.hash}`));
+window.addEventListener('unhandledrejection', e => reportError('promise: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+const S = { me:null, view:null, invite:null, users:null, sirens:[], events:null, devices:[], linked:false, type:'all', q:'', shown:60, snapAt:Date.now(), prefs:{ order:[], hidden:[], columns:2, showActivity:true } };
+// Optional per-home settings, filled in by the server from ~/homecam/brand/brand.json.
+const MAKER_APP = '__MAKER_APP__';
+const NEIGHBORHOOD_URL = '__NEIGHBORHOOD_URL__';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtTime = t => new Date(t).toLocaleTimeString([], { hour:'numeric', minute:'2-digit' });
+const dayKey = t => new Date(t).toDateString();
+function dayLabel(t) {
+  const d = new Date(t), now = new Date(), y = new Date(now - 864e5);
+  if (d.toDateString() === now.toDateString()) return 'Today';
+  if (d.toDateString() === y.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday:'long', month:'short', day:'numeric' });
+}
+function ago(t) {
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.round(s/60) + ' min ago';
+  if (s < 86400) return Math.round(s/3600) + ' h ago';
+  return Math.round(s/86400) + ' d ago';
+}
+const route = () => { const m = /^#\/cam\/(.+)$/.exec(location.hash); return m ? decodeURIComponent(m[1]) : null; };
+const editing = () => !!S.edit;
+const isAdmin = () => S.me && S.me.role === 'admin';
+function ordered(all) {
+  const idx = n => { const i = S.prefs.order.indexOf(n); return i < 0 ? 1e6 : i; };
+  return [...all].sort((a, b) => idx(a.name) - idx(b.name) || a.name.localeCompare(b.name));
+}
+async function savePrefs() {
+  try {
+    const r = await fetch('/api/prefs', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(S.prefs) });
+    if (r.ok) S.prefs = await r.json();
+  } catch {}
+}
+// Reopening the app on a camera page (e.g. after the phone reloaded it) does not start live by itself.
+S.liveOff = (/^#\/cam\/(.+)$/.exec(location.hash) || [])[1] ? decodeURIComponent(/^#\/cam\/(.+)$/.exec(location.hash)[1]) : null;
+const go = name => { location.hash = name ? '#/cam/' + encodeURIComponent(name) : ''; };
+const dev = name => S.devices.find(d => d.name === name) || { name };
+const scrypted = () => (S.events && S.events.scrypted) || '';
+const liveUrl = d => d.id ? `${scrypted()}endpoint/@scrypted/core/public/#/device/${encodeURIComponent(d.id)}` : scrypted();
+const snapUrl = d => d.id ? `/snap/${encodeURIComponent(d.id)}.jpg?t=${S.snapAt}${S.freshAt === S.snapAt ? '&fresh=1' : ''}` : '';
+const quiet = d => d.online !== false && (!d.lastEvent || Date.now() - d.lastEvent > 864e5);
+
+function badges(d) {
+  if (d.online === false) return '<span class="badge off">OFFLINE</span>';
+  let b = '';
+  if (d.motion) b += '<span class="badge motion">MOTION</span>';
+  if (typeof d.battery === 'number') b += `<span class="badge ${d.battery < 20 ? 'batt-low' : ''}">🔋 ${d.battery}%</span>`;
+  return b;
+}
+
+function tile(d) {
+  const img = d.id ? `<img alt="" src="${snapUrl(d)}" onerror="this.remove()">` : '';
+  return `<div class="tile ${d.online === false ? 'off' : ''}" data-cam="${esc(d.name)}">
+    <div class="ph">📷</div>${img}
+    <div class="top">${badges(d)}</div>
+    <div class="lbl"><div class="nm"><span class="dot ${d.online === false ? 'off' : ''}"></span>${esc(d.name)}</div>
+    <div class="sb">${d.lastEvent ? 'Last event ' + ago(d.lastEvent) : 'No events yet'}</div></div></div>`;
+}
+
+const TAGS = { person:'👤 Person', vehicle:'🚗 Vehicle', animal:'🐾 Animal' };
+const KIND = { doorbell:'Doorbell pressed', motion:'Motion', linked:'Linked recording' };
+function tagsOf(evs) {
+  const set = new Set(); evs.forEach(e => Object.keys(e.labels || {}).forEach(k => set.add(k)));
+  return [...set].filter(k => TAGS[k]).map(k => `<span class="tag ${k}">${TAGS[k]}</span>`).join('');
+}
+// Events on different cameras within 90 seconds of each other are one incident.
+function incidents(evs) {
+  const out = [];
+  for (const e of evs) {
+    const g = out[out.length - 1];
+    if (g && g.first - e.start < 90e3 && !g.evs.some(x => x.camera === e.camera && Math.abs(x.start - e.start) < 30e3 && x.type === e.type)) { g.evs.push(e); g.first = e.start; }
+    else out.push({ evs:[e], first:e.start });
+  }
+  for (const g of out) {
+    const rank = e => (e.type === 'doorbell' ? 0 : e.labels && e.labels.person ? 1 : e.type === 'linked' ? 3 : 2);
+    g.evs.sort((a, b) => rank(a) - rank(b) || a.start - b.start);
+    g.main = g.evs[0];
+    g.others = [...new Set(g.evs.slice(1).map(e => e.camera))].filter(c => c !== g.main.camera);
+  }
+  return out;
+}
+// The same moment on other cameras (linked recordings from the camera maker, or motion within 90 s): one clip per camera.
+function partnersOf(e, pool) {
+  const by = new Map();
+  for (const x of pool || (S.events ? S.events.events : [])) {
+    if (x.camera === e.camera || !x.clip || Math.abs(x.start - e.start) > 90e3) continue;
+    const cur = by.get(x.camera);
+    if (!cur || Math.abs(x.start - e.start) < Math.abs(cur.start - e.start)) by.set(x.camera, x);
+  }
+  return [...by.values()].sort((a, b) => a.start - b.start);
+}
+function eventRows(evs, showCam) {
+  let html = '', last = '';
+  S.rowSets = S.rowSets || {};
+  const groups = showCam ? incidents(evs) : evs.map(e => ({ evs:[e], main:e, others:[] }));
+  for (const g of groups.slice(0, S.shown)) {
+    const e = g.main;
+    const k = dayKey(e.start);
+    if (k !== last) { html += `<div class="day">${dayLabel(e.start)}</div>`; last = k; }
+    const ring = e.type === 'doorbell';
+    const own = g.evs.filter(x => x.camera === e.camera);   // labels and picture come only from this row's camera
+    const thumbEv = own.find(x => x.thumb && x.labels && x.labels.person) || own.find(x => x.thumb) || g.evs.find(x => x.thumb);
+    const pic = thumbEv ? `<img class="thumb" alt="" loading="lazy" src="/thumb/${thumbEv.clip}.jpg" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ico',textContent:'🏃'}))">`
+      : `<div class="ico ${ring ? 'ring' : ''}">${ring ? '🔔' : e.type === 'linked' ? '🔗' : '🏃'}</div>`;
+    const dur = e.end && e.end > e.start ? Math.round((e.end - e.start) / 1000) + 's' : ring ? '' : 'ongoing';
+    const title = showCam ? esc(e.camera) : KIND[e.type] || 'Motion';
+    const sub = [showCam ? (KIND[e.type] || 'Motion') : '', dur].filter(Boolean).join(' · ');
+    const clipEv = e.clip ? e : own.find(x => x.clip) || g.evs.find(x => x.clip);
+    const partners = clipEv ? partnersOf(clipEv) : [];
+    if (clipEv) S.rowSets[clipEv.clip] = [clipEv, ...partners];
+    const withCams = [...new Set([...g.others, ...partners.map(x => x.camera)])].filter(c => c !== e.camera);
+    const with_ = withCams.length ? `<div class="m">🔗 also recorded: ${withCams.map(c => {
+      const px = partners.find(x => x.camera === c);
+      return `<button class="camchip" data-cam="${esc(c)}" ${px && clipEv ? `data-set="${clipEv.clip}" data-clip="${px.clip}"` : ''}>${esc(c)} ${tagsOf(px ? [px] : g.evs.filter(x => x.camera === c))}</button>`; }).join('')}</div>` : '';
+    html += `<div class="ev" data-cam="${esc(e.camera)}" ${clipEv ? `data-clip="${clipEv.clip}"` : ''}>${pic}
+      <div style="min-width:0"><div class="t">${title} <span class="tags">${tagsOf(own)}</span></div><div class="m">${sub}${clipEv ? '<span class="play">▶ Play</span>' : ''}</div>${with_}</div>
+      <div class="time">${fmtTime(e.start)}</div></div>`;
+  }
+  return html || '<div class="empty">No events match.</div>';
+}
+
+// Smart search: plain-language questions like "people last 24 hrs", "motion on driveway yesterday",
+// "porch 9:50-10:05am". Runs entirely in the page; no outside service.
+function lev(a, b) {
+  const d = Array.from({ length:a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+function clock(h, m, ap, base) {
+  h = +h; m = +(m || 0);
+  if (ap) { ap = ap[0]; if (ap === 'p' && h < 12) h += 12; if (ap === 'a' && h === 12) h = 0; }
+  const d = new Date(base); d.setHours(h, m, 0, 0); return d.getTime();
+}
+function parseQuery(raw) {
+  let q = ' ' + raw.toLowerCase().replace(/[,?!.]/g, ' ').replace(/\s+/g, ' ') + ' ';
+  const out = { cams:[], since:null, until:null, type:null, person:false, object:null, labels:[] };
+  const now = Date.now(), dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+  const sod = dayStart.getTime();
+  let base = sod;
+  if (/\byesterday\b/.test(q)) { base = sod - 864e5; out.since = base; out.until = sod; out.labels.push('yesterday'); q = q.replace(/\byesterday\b/, ' '); }
+  else if (/\blast night\b/.test(q)) { out.since = sod - 6 * 36e5; out.until = sod + 6 * 36e5; out.labels.push('last night'); q = q.replace(/\blast night\b/, ' '); }
+  else if (/\b(today|tonight|this morning|this afternoon|this evening)\b/.test(q)) {
+    const w = q.match(/\b(today|tonight|this morning|this afternoon|this evening)\b/)[1];
+    const r = { today:[0,24], tonight:[18,30], 'this morning':[4,12], 'this afternoon':[12,18], 'this evening':[17,24] }[w];
+    out.since = sod + r[0] * 36e5; out.until = sod + r[1] * 36e5; out.labels.push(w); q = q.replace(w, ' ');
+  }
+  let m = q.match(/\b(?:last|past|previous|in the last)?\s*(\d+|an?|one)\s*(m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?)\b/);
+  if (m && !/:/.test(m[0])) {
+    const n = /^\d+$/.test(m[1]) ? +m[1] : 1, u = m[2][0];
+    const ms = n * (u === 'm' ? 6e4 : u === 'h' ? 36e5 : u === 'd' ? 864e5 : 6048e5);
+    out.since = now - ms; out.until = null; out.labels.push(`last ${n} ${{ m:'min', h:n === 1 ? 'hour' : 'hours', d:n === 1 ? 'day' : 'days', w:n === 1 ? 'week' : 'weeks' }[u]}`);
+    q = q.replace(m[0], ' ');
+  } else if (/\b(last|past) (hour|day|week)\b/.test(q)) {
+    const u = q.match(/\b(last|past) (hour|day|week)\b/)[2];
+    out.since = now - { hour:36e5, day:864e5, week:6048e5 }[u]; out.labels.push('last ' + u); q = q.replace(/\b(last|past) (hour|day|week)\b/, ' ');
+  } else if (/\bthis week\b/.test(q)) { out.since = now - 6048e5; out.labels.push('last 7 days'); q = q.replace(/\bthis week\b/, ' '); }
+  const T = '(\\d{1,2})(?::(\\d{2}))?\\s*(am?|pm?)?';
+  if ((m = q.match(new RegExp(`(?:between|from)?\\s*${T}\\s*(?:-|to|and|until)\\s*${T}`)))) {
+    const ap2 = m[6], ap1 = m[3] || ap2;
+    out.since = clock(m[1], m[2], ap1, base); out.until = clock(m[4], m[5], ap2, base) + 6e4; out.labels.push(m[0].trim()); q = q.replace(m[0], ' ');
+  } else if ((m = q.match(new RegExp(`\\b(after|since|before|at|around)\\s+${T}`))) && (m[3] || m[4])) {
+    const t = clock(m[2], m[3], m[4], base);
+    if (m[1] === 'before') { out.since = out.since ?? base; out.until = t; }
+    else if (m[1] === 'at' || m[1] === 'around') { out.since = t - 5 * 6e4; out.until = t + 5 * 6e4; }
+    else { out.since = t; }
+    out.labels.push(m[0].trim()); q = q.replace(m[0], ' ');
+  }
+  if (/\b(doorbell|ding|dings|rang|ring|rings|pressed|button)\b/.test(q)) out.type = 'doorbell';
+  else if (/\bmotion|movement|activity\b/.test(q)) out.type = 'motion';
+  if (/\b(people|person|persons|someone|somebody|anyone|human|humans|visitor|visitors|man|woman|guy|kid|kids)\b/.test(q)) out.person = true;
+  if (/\b(deliver(y|ies|ed)?|packages?|parcels?|amazon|ups|fedex|usps|mail(man)?)\b/.test(q)) out.delivery = true;
+  else if (/\b(dogs?|cats?|animals?|pets?|deer|coyotes?|raccoons?|wildlife)\b/.test(q)) out.label = 'animal';
+  else if (/\b(cars?|vehicles?|trucks?|vans?|suvs?|driveway)\b/.test(q)) out.label = 'vehicle';
+  if (out.person) out.label = out.label || 'person';
+  if (!out.since && !out.until && /\b(recent|recently|lately|latest|new)\b/.test(q)) { out.since = now - 3 * 864e5; out.labels.push('last 3 days'); }
+  // cameras: fuzzy match word windows, keep the longest names
+  const words = q.trim().split(' ').filter(Boolean), hits = [];
+  for (const d of S.devices) {
+    const nm = d.name.toLowerCase(), n = nm.split(' ').length;
+    for (let i = 0; i + n <= words.length; i++) {
+      const w = words.slice(i, i + n).join(' ');
+      if (w === nm || (nm.length >= 5 && lev(w, nm) <= Math.max(1, Math.floor(nm.length / 6)))) hits.push({ name:d.name, a:i, b:i + n });
+    }
+  }
+  out.cams = [...new Set(hits.filter(h => !hits.some(o => o !== h && o.a <= h.a && o.b >= h.b && o.b - o.a > h.b - h.a)).map(h => h.name))];
+  out.any = out.cams.length || out.since || out.until || out.type || out.label || out.delivery;
+  return out;
+}
+
+function filtered(cam) {
+  const q = S.q.trim().toLowerCase();
+  const P = q ? parseQuery(q) : null;
+  S.parsed = P;
+  const L = (e, k) => !!(e.labels && e.labels[k]);
+  const door = name => { const d = dev(name); return d.doorbell || /front|door|porch/i.test(name); };
+  return (S.events ? S.events.events : []).filter(e => (!cam || e.camera === cam) &&
+    (S.type === 'all' || (['person','vehicle','animal'].includes(S.type) ? L(e, S.type) : e.type === S.type)) && (
+    !q ? true : P.any
+      ? (!P.cams.length || P.cams.includes(e.camera)) && (!P.since || e.start >= P.since) && (!P.until || e.start < P.until) && (!P.type || e.type === P.type)
+        && (!P.label || L(e, P.label))
+        && (!P.delivery || (door(e.camera) && (e.type === 'doorbell' || L(e, 'person'))))
+      : e.camera.toLowerCase().includes(q) || dayLabel(e.start).toLowerCase().includes(q) || new Date(e.start).toLocaleDateString().includes(q)));
+}
+
+function querySummary(n) {
+  const P = S.parsed;
+  if (!S.q.trim()) return `<div class="hints">${['deliveries recently', 'people last 24 hrs', 'cars in driveway today', 'animals at night', 'garage yesterday'].map(h => `<button class="chip" data-hint="${h}">${h}</button>`).join('')}</div>`;
+  if (!P || !P.any) return `<div class="qsum"><b>${n}</b> matching · <button class="camchip" id="qclear">Clear</button></div>`;
+  const what = P.delivery ? 'deliveries (person or doorbell at the door)' : P.label ? { person:'people', vehicle:'moving vehicles', animal:'animals' }[P.label] : P.type === 'doorbell' ? 'doorbell presses' : P.type ? 'motion' : 'all events';
+  const parts = [what, P.cams.join(', ') || 'all cameras', ...P.labels];
+  const note = (P.label || P.delivery) ? `<div class="note" style="margin-top:0">People, vehicle and animal tags come from on-device detection and cover recent days onward. Parked cars are ignored.</div>` : '';
+  return `<div class="qsum"><b>${n}</b> · ${esc(parts.join(' · '))} · <button class="camchip" id="qclear">Clear</button></div>${note}`;
+}
+
+function filterBar(withSearch) {
+  return `<div class="bar">
+    ${[['all','All'],['person','👤 People'],['vehicle','🚗 Vehicles'],['animal','🐾 Animals'],['doorbell','🔔 Doorbell']].map(([t, l]) => `<button class="chip ${S.type === t ? 'on' : ''}" data-type="${t}">${l}</button>`).join('')}
+    ${withSearch ? `<input type="search" id="q" placeholder="Search: people last 24 hrs, garage yesterday…" value="${esc(S.q)}">` : ''}</div>`;
+}
+
+function renderHome() {
+  const cams = ordered(S.devices).filter(d => !S.prefs.hidden.includes(d.name));
+  const evs = filtered(null);
+  const gridClass = S.prefs.columns === 1 ? 'big' : S.prefs.columns === 3 ? 'small' : '';
+  $('app').innerHTML = `
+    ${aroundRow()}
+    <h2 class="sec"><span>Cameras · ${cams.length}</span></h2>
+    <div class="grid ${gridClass}" style="--cols:${S.prefs.columns}">${cams.map(tile).join('') || '<div class="empty">' + (S.devices.length ? 'All cameras are hidden. Open ☰ Menu → Customize.' : 'Loading cameras…') + '</div>'}</div>
+    ${S.linked ? '' : '<div class="note">Live snapshots appear on these tiles once the dashboard is linked to Scrypted (a one-time step). Tap any camera for live view and its history.</div>'}
+    ${S.prefs.showActivity ? `<h2 class="sec">Recent activity</h2>
+    ${filterBar(true)}
+    ${querySummary(evs.length)}
+    <div id="list">${eventRows(evs, true)}</div>
+    <button class="chip more" id="more" ${evs.length <= S.shown ? 'hidden' : ''}>Show more</button>` : ''}
+`;
+  wire();
+}
+
+function renderCustomize() {
+  const cams = ordered(S.devices);
+  const P = S.prefs;
+  $('app').innerHTML = `
+    <a class="back" id="back">‹ Done</a>
+    <h2 class="sec">Camera order</h2>
+    <div class="note" style="margin:0 4px 8px">Drag <b>⠿</b> to move a camera. Switch off to hide it from the home screen.</div>
+    <div id="dlist">${cams.map(d => `<div class="row drow ${P.hidden.includes(d.name) ? 'hid' : ''}" data-name="${esc(d.name)}">
+      <span class="handle" aria-label="Drag to move">⠿</span>
+      <span class="nm">${esc(d.name)}</span>
+      <button class="switch ${P.hidden.includes(d.name) ? '' : 'on'}" data-hide="${esc(d.name)}" aria-label="Show on home"></button>
+    </div>`).join('')}</div>
+    <h2 class="sec">Layout</h2>
+    <div class="opt"><span>Tile size</span><span class="seg">
+      ${[[1,'Large'],[2,'Medium'],[3,'Small']].map(([n,l]) => `<button data-cols="${n}" class="${P.columns === n ? 'on' : ''}">${l}</button>`).join('')}</span></div>
+    <div class="opt"><span>Show recent activity on home</span><button class="switch ${P.showActivity ? 'on' : ''}" id="actsw"></button></div>
+    <div style="margin-top:14px"><button class="chip" id="reset">Reset to default</button></div>
+    <div class="note">Changes save on the home computer, so every paired phone and laptop sees the same layout.</div>
+    ${S.me && S.me.version ? `<div class="note" style="margin-top:14px">Version ${esc(S.me.version.sha || 'local')}${S.me.version.at ? ' · updated ' + dayLabel(S.me.version.at) + ' ' + fmtTime(S.me.version.at) : ''}${S.me.version.problem ? '<br>⚠ Last update not applied: ' + esc(S.me.version.problem) : ''}</div>` : ''}`;
+  const list = $('dlist');
+  let drag = null;
+  list.querySelectorAll('.handle').forEach(h => {
+    h.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      drag = h.parentElement; drag.classList.add('dragging'); h.setPointerCapture(e.pointerId);
+    });
+    h.addEventListener('pointermove', e => {
+      if (!drag) return;
+      const rows = [...list.children].filter(r => r !== drag);
+      const after = rows.find(r => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
+      if (after) { if (drag.nextElementSibling !== after) list.insertBefore(drag, after); }
+      else if (list.lastElementChild !== drag) list.appendChild(drag);
+    });
+    const end = () => {
+      if (!drag) return;
+      drag.classList.remove('dragging'); drag = null;
+      const order = [...list.children].map(r => r.dataset.name);
+      if (order.join('|') !== cams.map(d => d.name).join('|')) { S.prefs.order = order; savePrefs(); }
+    };
+    h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+  });
+  list.querySelectorAll('[data-hide]').forEach(b => b.onclick = () => {
+    const n = b.dataset.hide, h = S.prefs.hidden;
+    S.prefs.hidden = h.includes(n) ? h.filter(x => x !== n) : [...h, n]; savePrefs();
+    b.classList.toggle('on'); b.parentElement.classList.toggle('hid');
+  });
+  document.querySelectorAll('[data-cols]').forEach(b => b.onclick = () => { S.prefs.columns = +b.dataset.cols; savePrefs(); renderCustomize(); });
+  $('actsw').onclick = () => { S.prefs.showActivity = !S.prefs.showActivity; savePrefs(); renderCustomize(); };
+  $('reset').onclick = () => { S.prefs = { order:[], hidden:[], columns:2, showActivity:true }; savePrefs(); renderCustomize(); };
+  $('back').onclick = () => { S.edit = false; window.scrollTo(0, 0); render(); };
+  S.custDrawn = cams.length > 0;
+}
+
+const since = t => t ? ago(t) : 'never';
+async function loadUsers() { try { S.users = await (await fetch('/api/users', { cache:'no-store' })).json(); } catch { S.users = { people:[], invites:[] }; } }
+async function usersPost(what, data) {
+  const r = await fetch('/api/users/' + what, { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(data) });
+  return r.json().catch(() => ({}));
+}
+function renderPeople() {
+  const U = S.users || { people:[], invites:[] };
+  const row = p => `<div class="person"><div class="who"><b>${esc(p.name)}${p.you ? ' <span>(you)</span>' : ''}</b>
+      <span>${esc(p.email || (p.device || 'Device'))} · ${p.you ? 'owner' : p.lastSeen ? 'last on ' + since(p.lastSeen) : 'invited, not signed in yet'}</span></div>
+      <span class="role ${p.role}">${p.role === 'admin' ? 'ADMIN' : 'VIEWER'}</span>
+      ${p.you ? '' : `<button class="btn" style="font-size:12px;min-width:58px" data-role="${p.id}" data-to="${p.role === 'admin' ? 'viewer' : 'admin'}">${p.role === 'admin' ? 'Make viewer' : 'Make admin'}</button>
+      <button class="btn" style="font-size:12px;min-width:64px;color:#ffb4b4" data-rm="${p.id}">Hold to remove</button>`}</div>`;
+  const people = [{ name:'Owner', email:U.owner || '', role:'admin', you:true }, ...U.people];
+  $('app').innerHTML = `
+    <a class="back" id="back">‹ Done</a>
+    <h2 class="sec">People with access <span>${people.length}</span></h2>
+    ${people.map(row).join('')}
+    <h2 class="sec">Invite someone</h2>
+    <div class="opt" style="display:block">
+      <input class="field" id="invemail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" placeholder="Their email (Gmail, iCloud, Outlook…)">
+      <input class="field" id="invname" placeholder="Their name (optional)" maxlength="40" autocomplete="off">
+      <div class="opt" style="margin:0 0 10px;padding:0;border:0"><span>Access</span><span class="seg"><button data-irole="viewer" class="${S.irole !== 'admin' ? 'on' : ''}">Viewer</button><button data-irole="admin" class="${S.irole === 'admin' ? 'on' : ''}">Admin</button></span></div>
+      <button class="chip primary" id="invsend">Send invite</button>
+      <div id="invmsg"></div>
+      <div class="note">They get an email, install the free Tailscale app and sign in with their own Google, Apple or Microsoft account, the same way you did. Then this dashboard opens for them at <b>${esc(U.address || 'the home computer')}</b> with no password. <b>Viewer:</b> cameras, history, live view, sirens. <b>Admin:</b> also layout and people.</div>
+    </div>`;
+  $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
+  document.querySelectorAll('[data-irole]').forEach(b => b.onclick = () => { S.irole = b.dataset.irole; document.querySelectorAll('[data-irole]').forEach(x => x.classList.toggle('on', x === b)); });
+  $('invsend').onclick = async () => {
+    const email = $('invemail').value.trim();
+    if (!email) { $('invemail').focus(); return; }
+    $('invsend').disabled = true;
+    const r = await usersPost('email', { email, name:$('invname').value.trim(), role:S.irole === 'admin' ? 'admin' : 'viewer' });
+    $('invsend').disabled = false;
+    if (!r.ok) { $('invmsg').innerHTML = `<div class="warn">${esc(r.error || 'Could not add them.')}</div>`; return; }
+    await loadUsers(); renderPeople();
+    $('invmsg').innerHTML = r.invite && r.invite.sent
+      ? `<div class="note">✅ Tailscale emailed <b>${esc(email)}</b> an invite. Send them the welcome text too: it explains the Home Security app and adding it to their home screen.</div><button class="chip primary" id="wtext">Send welcome text</button>`
+      : `<div class="warn">${esc(email)} is on the list, but the invite email could not be sent automatically yet. They get access as soon as they are on your Tailscale network.</div><button class="chip primary" id="wtext">Send welcome text</button>`;
+    const wt = $('wtext');
+    if (wt) wt.onclick = async () => { const text = welcomeText(r.name || ''); if (navigator.share) { try { await navigator.share({ text }); } catch {} } else { try { await navigator.clipboard.writeText(text); wt.textContent = 'Copied'; } catch {} } };
+  };
+  document.querySelectorAll('[data-rm]').forEach(b => holdButton(b, 800, async () => { await usersPost('remove', { id:b.dataset.rm }); await loadUsers(); renderPeople(); }));
+  document.querySelectorAll('[data-role]').forEach(b => b.onclick = async () => { await usersPost('role', { id:b.dataset.role, role:b.dataset.to }); await loadUsers(); renderPeople(); });
+}
+
+const appUrl = () => (S.users && S.users.address) || location.origin;
+function welcomeText(name) {
+  return `Hi${name ? ' ' + name : ''}! You're invited to the Home Security app for our cameras.\n\n` +
+    `1. Accept the Tailscale invite email and install the free Tailscale app (sign in with your Google, Apple or Microsoft account).\n` +
+    `2. With Tailscale on, open this in Safari: ${appUrl()}\n` +
+    `3. Tap the Share button, then "Add to Home Screen". That icon is the Home Security app.\n\n` +
+    `No password needed: it knows you by your Tailscale sign-in.`;
+}
+function maybeWelcome() {
+  if (S.welcomeShown || localStorage.getItem('welcomed') || window.navigator.standalone || matchMedia('(display-mode: standalone)').matches) return;
+  S.welcomeShown = true;
+  const ios = /iPhone|iPad/.test(navigator.userAgent);
+  const bg = document.createElement('div'); bg.className = 'sheetbg center';
+  bg.innerHTML = `<div class="sheet" role="dialog" aria-label="Welcome"><div class="grab"></div>
+    <h3>Welcome to Home Security</h3>
+    <p>This is the Home Security app for the cameras${S.me && S.me.name && S.me.id !== 'owner' ? `, ${esc(S.me.name)}` : ''}. Put it on your home screen so it opens like an app:</p>
+    <div class="opt" style="display:block;line-height:1.7">${ios
+      ? '1. Tap the <b>Share</b> button (the square with the arrow) at the bottom of Safari.<br>2. Scroll down and tap <b>Add to Home Screen</b>.<br>3. Tap <b>Add</b>. Open <b>Home Security</b> from your home screen from now on.'
+      : /Macintosh/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent)
+        ? '1. Click the Chrome menu (<b>⋮</b>, top right).<br>2. Choose <b>Cast, save and share → Install page as app…</b> and click <b>Install</b>.<br>3. Open <b>Home Security</b> from your Dock or Launchpad from now on.'
+        : /Macintosh/.test(navigator.userAgent)
+        ? '1. In Safari, open the <b>File</b> menu.<br>2. Choose <b>Add to Dock…</b> and click <b>Add</b>.<br>3. Open <b>Home Security</b> from your Dock from now on.'
+        : '1. Open your browser menu (⋮).<br>2. Tap <b>Add to Home screen</b> or <b>Install app</b>.<br>3. Open <b>Home Security</b> from your home screen from now on.'}</div>
+    <button class="big-btn red" style="background:var(--blue)" id="wok">Got it</button></div>`;
+  document.body.appendChild(bg);
+  const close = () => { localStorage.setItem('welcomed', '1'); bg.remove(); };
+  $('wok').onclick = close; swipeToClose(bg.querySelector('.sheet'), close);
+}
+
+function renderCam(name) {
+  const d = dev(name);
+  const evs = filtered(name);
+  const today = (S.events ? S.events.events : []).filter(e => e.camera === name && dayKey(e.start) === new Date().toDateString()).length;
+  const facts = [d.online === false ? 'Offline' : 'Online', typeof d.battery === 'number' ? `Battery ${d.battery}%` : '', d.model || '', `${today} events today`].filter(Boolean).join(' · ');
+  $('app').innerHTML = `
+    <div class="camtop"><a class="back" id="back">‹ All cameras</a></div>
+    <div class="hero">${d.id ? `<img alt="" src="${snapUrl(d)}" onerror="this.remove()">` : ''}
+      <div class="ph">${d.id ? '' : 'Snapshot appears once the dashboard is linked to Scrypted.'}</div>
+      ${d.id ? '<div class="stamp">Snapshot · refreshes every 30 s</div>' : ''}</div>
+    <div class="camhead">
+      <div><h3><span class="dot ${d.online === false ? 'off' : ''}"></span>${esc(name)}</h3><div class="facts">${esc(facts)}</div></div>
+      ${isAdmin() ? `<button class="chip" id="camset" data-cam="${esc(name)}">⚙ Settings</button>` : ''}
+    </div>
+    ${d.id ? `<button class="livebtn" id="golive" data-id="${esc(d.id)}">▶ Go live</button>` : ''}
+    ${d.id ? `<div class="ctlrow"><button class="tog" id="livesound" hidden>🔇 Sound off</button><button class="tog" id="livefull" hidden>⛶ Full screen</button>${d.talk ? `<button class="tog talk" id="talkbtn" data-id="${esc(d.id)}">🎙 Talk</button>` : ''}</div>` : ''}
+    ${quiet(d) ? '<div class="warn">⚠ No events in the last 24 hours. Check that motion alerts are on and not snoozed for this camera in the camera app.</div>' : ''}
+    <h2 class="sec">History</h2>
+    ${filterBar(false)}
+    <div id="list">${eventRows(evs, false)}</div>
+    <button class="chip more" id="more" ${evs.length <= S.shown ? 'hidden' : ''}>Show more</button>`;
+  wire();
+  // Live starts by itself when a camera is opened (unless it was stopped on this visit).
+  if (d.id && d.online !== false && S.liveOff !== name) setTimeout(() => { if (route() === name) startLive(d.id); }, 0);
+}
+function sirenSlot(name) {
+  const s = sirenFor(name); if (!s) return '';
+  return s.on ? `<button class="sospill arm" data-siren-off="${esc(s.id)}">■ Stop siren</button>`
+    : `<button class="sospill" id="camsiren" data-siren="${esc(s.id)}" aria-label="Press and hold to sound this camera siren">📢 Hold for siren</button>`;
+}
+function paintSirenSlot() {
+  const el = $('sirenslot'); if (!el) return;
+  const r = route();
+  el.innerHTML = r && !S.view && !editing() ? sirenSlot(r) : '';
+  holdButton($('camsiren'), 1500, () => siren($('camsiren').dataset.siren, true));
+  el.querySelectorAll('[data-siren-off]').forEach(b => b.onclick = () => siren(b.dataset.sirenOff, false));
+}
+// Full screen: iPhone uses the video's own full-screen player; elsewhere the standard API.
+function fullScreen(v) {
+  if (v.webkitEnterFullscreen && !document.fullscreenEnabled) { try { v.webkitEnterFullscreen(); return; } catch {} }
+  const el = v.parentElement || v;
+  // If the browser won't go full screen, fill the window instead (tap ✕ to shrink).
+  const fallback = () => { if (document.fullscreenElement || document.webkitFullscreenElement) return;
+    el.classList.add('bigview');
+    if (!el.querySelector('.bigx')) { const x = document.createElement('button'); x.className = 'bigx'; x.textContent = '✕';
+      x.onclick = ev => { ev.stopPropagation(); el.classList.remove('bigview'); }; el.appendChild(x); } };
+  try {
+    if (el.requestFullscreen) { el.requestFullscreen().catch(fallback); setTimeout(fallback, 700); }
+    else if (el.webkitRequestFullscreen) { el.webkitRequestFullscreen(); setTimeout(fallback, 700); }
+    else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+    else fallback();
+  } catch { fallback(); }
+}
+
+function render() {
+  paintSirenSlot();
+  try { if (S.view === 'people' && isAdmin()) return renderPeople(); if (S.view === 'around') return renderAround(); if (S.view === 'camsets' && isAdmin()) return renderCamSets(); if (S.view === 'camset' && isAdmin()) return renderCamSet(); if (editing()) return renderCustomize(); const r = route(); r ? renderCam(r) : renderHome(); }
+  catch (e) {
+    reportError('render: ' + (e.stack || e.message) + ' hash=' + location.hash);
+    $('app').innerHTML = `<a class="back" id="back">‹ Back</a><div class="warn">Something went wrong showing this screen. It has been reported. (${esc(e.message)})</div>`;
+    $('back').onclick = () => { S.edit = false; location.hash = ''; render(); };
+  }
+}
+
+// Side menu: everything that isn't the cameras themselves.
+function openMenu() {
+  closeMenu();
+  const admin = isAdmin();
+  const bg = document.createElement('div'); bg.className = 'drawerbg'; bg.id = 'drawerbg';
+  const dr = document.createElement('nav'); dr.className = 'drawer'; dr.id = 'drawer'; dr.setAttribute('aria-label', 'Menu');
+  const item = (id, icon, label, sub) => `<button class="mi" data-mi="${id}"><span class="i">${icon}</span><span>${label}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
+  dr.innerHTML = `<h3>Menu <button class="btn" id="mclose" aria-label="Close">✕</button></h3>
+    ${item('home', '📷', 'Cameras')}
+    ${item('around', '🏘️', 'Around you', 'Local alerts and safety news')}
+    ${admin ? `<div class="msec">Settings</div>
+    ${item('camsets', '🎛️', 'Camera settings', 'Zones, sensitivity, what shows up')}
+    ${item('people', '👥', 'People', 'Who can open this app')}
+    ${item('customize', '⚙️', 'Customize', 'Camera order, tile size, activity')}` : ''}
+    <div class="msec">This device</div>
+    <div class="note" style="margin:4px 6px">Signed in as ${esc(S.me ? S.me.name || 'you' : 'you')}${S.me && S.me.role ? ' · ' + (S.me.role === 'admin' ? 'Admin' : 'Viewer') : ''}</div>`;
+  document.body.append(bg, dr);
+  bg.onclick = closeMenu; $('mclose').onclick = closeMenu;
+  dr.querySelectorAll('[data-mi]').forEach(b => b.onclick = () => {
+    const w = b.dataset.mi; closeMenu();
+    if (w === 'around') openAround();
+    else if (w === 'home') { S.edit = false; S.view = null; if (location.hash) go(null); else render(); }
+    else if (w === 'camsets') { S.edit = false; S.view = 'camsets'; window.scrollTo(0, 0); loadCamSettings().then(render); }
+    else if (w === 'people') openPeople();
+    else if (w === 'customize') openCustomize();
+  });
+}
+function closeMenu() { ['drawerbg', 'drawer'].forEach(id => { const el = $(id); if (el) el.remove(); }); }
+
+// ---- Around you: local alerts and safety news ----
+async function loadAround(fresh) {
+  S.aroundAt = Date.now();
+  try { S.around = await (await fetch('/api/around' + (fresh ? '?fresh=1' : ''), { cache:'no-store' })).json(); } catch {}
+  if (!S.view && !route() && !editing()) { const el = $('aroundrow'); if (el) el.outerHTML = aroundRow(); wireAroundRow(); }
+}
+function aroundRow() {
+  const A = S.around, alerts = A ? A.items.filter(i => i.kind === 'alert' || (i.kind === 'text' && Date.now() - i.time < 864e5)) : [];
+  const sub = !A ? 'Local alerts and safety news' : !A.located && !A.feeds.length ? 'Set up local alerts and news' + (isAdmin() ? '' : ' (ask an admin)')
+    : alerts.length ? `${alerts[0].kind === 'text' ? '💬' : '⚠️'} ${alerts.length} alert${alerts.length > 1 ? 's' : ''}: ${alerts[0].title}`
+    : A.items.length ? A.items[0].title : 'Nothing new nearby';
+  return `<a class="nb" id="aroundrow" style="margin-top:6px;cursor:pointer${alerts.length ? ';border-color:rgba(245,165,36,.5)' : ''}"><span class="i">🏘️</span><div style="min-width:0"><b>Around you${A && A.place ? ' · ' + esc(A.place) : ''}</b><span style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sub)}</span></div><span style="margin-left:auto;color:var(--mid)">›</span></a>`;
+}
+function wireAroundRow() { const r = $('aroundrow'); if (r) r.onclick = openAround; }
+function openAround() { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'around'; S.aSetup = false; S.aMsg = ''; window.scrollTo(0, 0); render(); loadAround().then(() => { if (S.view === 'around') render(); }); }
+function renderAround() {
+  const A = S.around || { items:[], feeds:[], located:false, weather:true, news:true };
+  const icon = { alert:'⚠️', news:'📰', feed:'📣', text:'💬' };
+  const tag = i => ({ alert:'Weather alert', news:'News', text:'Text alert' })[i.kind] || i.source || 'Feed';
+  const row = i => { const inner = `<span class="i">${icon[i.kind] || '📰'}</span><div style="min-width:0"><span class="atag ${i.kind}">${esc(tag(i))}</span><b>${esc(i.title)}</b><span>${esc(i.source || '')}${i.time ? ' · ' + ago(i.time) : ''}${i.until ? ' · until ' + dayLabel(i.until) + ' ' + fmtTime(i.until) : ''}</span>${i.detail ? `<span style="display:block">${esc(i.detail)}</span>` : ''}</div>`;
+    return i.link ? `<a class="arow ${i.kind}" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<div class="arow ${i.kind}">${inner}</div>`; };
+  const links = [...(A.links || [])]; if (NEIGHBORHOOD_URL && !links.some(l => l.url === NEIGHBORHOOD_URL)) links.unshift({ name:'Neighborhood', url:NEIGHBORHOOD_URL });
+  const empty = !A.located && !A.feeds.length && !A.items.length;
+  $('app').innerHTML = `<a class="back" id="back">‹ Done</a>
+    <h2 class="sec"><span>Around you${A.place ? ' · ' + esc(A.place) + (A.state ? ', ' + esc(A.state) : '') : ''}</span>${isAdmin() ? '<button class="chip" id="asetup">⚙ Set up</button>' : ''}</h2>
+    ${links.length ? `<div class="applinks">${links.map(l => `<a class="chip" href="${esc(l.url)}" target="_blank" rel="noopener">🏘️ ${esc(l.name)} ↗</a>`).join('')}</div>` : ''}
+    ${S.aSetup && isAdmin() ? aroundSetup(A) : ''}
+    ${empty ? `<div class="note">${isAdmin() ? 'Tap ⚙ Set up to choose your area: weather and emergency alerts, local safety news, and any local feeds you like.' : 'An admin can set up local alerts and news here.'}</div>` : ''}
+    ${A.items.length ? A.items.map(row).join('') : empty ? '' : '<div class="empty">Nothing new nearby in the last week.</div>'}
+    <div class="note">Sources: US National Weather Service alerts, a local news search for your town, the feeds you add and alert texts forwarded from your phones. Posts inside neighborhood apps stay in those apps (they don't offer a feed); use the buttons at the top. Your location stays on the home computer, rounded to about 1 km.</div>`;
+  $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
+  const su = $('asetup'); if (su) su.onclick = () => { S.aSetup = !S.aSetup; S.aMsg = ''; render(); };
+  if (S.aSetup) wireAroundSetup(A);
+}
+function aroundSetup(A) {
+  return `<div class="opt" style="display:block">
+    <div class="setrow" style="margin:0 0 8px"><span>Your area<small>${A.located ? esc(A.place ? A.place + (A.state ? ', ' + A.state : '') : 'Set') : 'Not set yet'}</small></span><button class="chip primary" id="aloc">📍 Use this phone's location</button></div>
+    <div class="setrow"><span>⚠️ Weather and emergency alerts<small>US National Weather Service</small></span><button class="switch ${A.weather ? 'on' : ''}" data-asw="weather" aria-label="Weather alerts"></button></div>
+    <div class="setrow"><span>📰 Local safety news<small>Police, fire, crime and road news for your town</small></span><button class="switch ${A.news ? 'on' : ''}" data-asw="news" aria-label="Local news"></button></div>
+    <h2 class="sec">Local feeds</h2>
+    ${A.feeds.map((f, i) => `<div class="zrow"><b>${esc(f.name)}</b><button class="btn" style="font-size:12px;color:#ffb4b4;padding:0 10px" data-arm="${i}">Remove</button></div>`).join('') || '<div class="note" style="margin-top:0">Add your city, police department, school district or local paper if they publish an RSS feed (look for "RSS" or "News feed" on their site).</div>'}
+    <input class="field" id="afname" placeholder="Name, e.g. City news" maxlength="40" autocomplete="off">
+    <input class="field" id="afurl" type="url" inputmode="url" placeholder="Feed address (https://…)" autocomplete="off" autocapitalize="off">
+    <button class="chip" id="afadd">+ Add feed</button>
+    <h2 class="sec">Neighborhood apps</h2>
+    ${(A.links || []).map((l, i) => `<div class="zrow"><b>${esc(l.name)}</b><button class="btn" style="font-size:12px;color:#ffb4b4;padding:0 10px" data-alrm="${i}">Remove</button></div>`).join('') || '<div class="note" style="margin-top:0">Add buttons for the neighborhood apps you use. They open the app on your phone.</div>'}
+    <input class="field" id="alname" placeholder="Button name, e.g. Nextdoor" maxlength="30" autocomplete="off">
+    <input class="field" id="alurl" type="url" inputmode="url" placeholder="Address, e.g. https://nextdoor.com/news_feed/" autocomplete="off" autocapitalize="off">
+    <button class="chip" id="aladd">+ Add button</button>
+    <h2 class="sec">Alert texts from your phone</h2>
+    <div class="note" style="margin-top:0">Local police and city alert texts can show up here automatically. On each iPhone that gets them, once:
+      <ol style="margin:8px 0 0 18px;padding:0">
+        <li>Open <b>Shortcuts</b> → <b>Automation</b> → <b>+</b> → <b>Message</b>.</li>
+        <li><b>Sender</b>: choose the alert number (for example 888777). Pick <b>Run Immediately</b>.</li>
+        <li>Add the action <b>Get Contents of URL</b>. URL: <span class="linkbox" style="display:block">${esc(location.origin)}/api/around/inbox</span></li>
+        <li>Tap ▸: <b>Method</b> POST, <b>Request Body</b> JSON. Add field <b>text</b> = <i>Shortcut Input → Content</i>, and field <b>from</b> = <i>Shortcut Input → Sender</i>.</li>
+      </ol>
+      The phone must be signed in to Tailscale (it already is if this app opens). Texts are kept 14 days.${A.texts ? ` ${A.texts} received so far.` : ''}</div>
+    <button class="chip" id="atest">Send a test alert</button>
+    <div id="amsg">${S.aMsg ? `<div class="note">${esc(S.aMsg)}</div>` : ''}</div></div>`;
+}
+async function aroundSave(body, msg) {
+  try {
+    const r = await fetch('/api/around/config', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(body) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || 'not saved');
+    S.aMsg = msg; await loadAround(true);
+  } catch (e) { S.aMsg = 'Could not save: ' + e.message; }
+  if (S.view === 'around') render();
+}
+function wireAroundSetup(A) {
+  const base = () => ({ weather:A.weather, news:A.news, feeds:A.feeds, links:A.links || [] });
+  $('aloc').onclick = () => {
+    if (!navigator.geolocation) { S.aMsg = 'This browser cannot share its location.'; return render(); }
+    $('aloc').textContent = '📍 Finding you…';
+    navigator.geolocation.getCurrentPosition(
+      p => aroundSave({ ...base(), lat:p.coords.latitude, lon:p.coords.longitude }, '✅ Area saved on the home computer (rounded to about 1 km).'),
+      () => { S.aMsg = 'Location was not shared. Allow location for this app and try again.'; render(); },
+      { enableHighAccuracy:false, timeout:15000, maximumAge:600000 });
+  };
+  document.querySelectorAll('[data-asw]').forEach(b => b.onclick = () => { const k = b.dataset.asw; aroundSave({ ...base(), [k]:!A[k] }, '✅ Saved.'); });
+  document.querySelectorAll('[data-arm]').forEach(b => b.onclick = () => aroundSave({ ...base(), feeds:A.feeds.filter((_, i) => i !== +b.dataset.arm) }, '✅ Feed removed.'));
+  document.querySelectorAll('[data-alrm]').forEach(b => b.onclick = () => aroundSave({ ...base(), links:(A.links || []).filter((_, i) => i !== +b.dataset.alrm) }, '✅ Button removed.'));
+  $('aladd').onclick = () => {
+    const url = $('alurl').value.trim(), name = $('alname').value.trim();
+    if (!name) { $('alname').focus(); return; }
+    if (!/^https?:\/\/\S+$/i.test(url)) { $('alurl').focus(); return; }
+    aroundSave({ ...base(), links:[...(A.links || []), { name, url }] }, '✅ Button added.');
+  };
+  $('atest').onclick = async () => {
+    const r = await fetch('/api/around/inbox', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ text:'Test alert from Home Security. If you can read this, alert texts will show up here.', from:'Test' }) });
+    S.aMsg = r.ok ? '✅ Test alert added to the feed below.' : 'Test failed.'; await loadAround(true); render();
+  };
+  $('afadd').onclick = () => {
+    const url = $('afurl').value.trim(), name = $('afname').value.trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) { $('afurl').focus(); return; }
+    aroundSave({ ...base(), feeds:[...A.feeds, { name, url }] }, '✅ Feed added. If nothing new appears, check the address is an RSS feed.');
+  };
+}
+
+// ---- per-camera settings ----
+async function loadCamSettings() {
+  try { S.camsets = await (await fetch('/api/camsettings', { cache:'no-store' })).json(); } catch { S.camsets = null; }
+}
+async function openCamSettings(name) {
+  stopTalk(); stopLiveStream(); S.liveOn = null;
+  S.edit = false; S.view = 'camset'; S.csName = name; S.zs = null; S.zdraw = null; S.csMsg = '';
+  window.scrollTo(0, 0);
+  await loadCamSettings(); render();
+}
+function renderCamSets() {
+  const C = (S.camsets && S.camsets.cameras) || {};
+  const names = ordered(S.devices).map(d => d.name).concat(Object.keys(C)).filter((n, i, a) => a.indexOf(n) === i);
+  const sum = c => { if (!c) return 'Default'; const z = c.zones.length; const off = Object.entries(c.show).filter(([, v]) => !v).map(([k]) => k);
+    return [c.sensitivity[0].toUpperCase() + c.sensitivity.slice(1) + ' sensitivity', z ? z + ' zone' + (z > 1 ? 's' : '') : 'whole picture', off.length ? 'hiding ' + off.join(', ') : ''].filter(Boolean).join(' · '); };
+  $('app').innerHTML = `<a class="back" id="back">‹ Done</a>
+    <h2 class="sec">Camera settings</h2>
+    ${names.map(n => `<button class="setrow" style="width:100%;color:var(--text);cursor:pointer;text-align:left" data-cs="${esc(n)}"><span>${esc(n)}<small>${esc(sum(C[n]))}</small></span><span style="color:var(--mid)">›</span></button>`).join('') || '<div class="empty">Loading cameras…</div>'}
+    <div class="note">These decide what this app shows and labels for each camera. The camera's own motion sensitivity, motion zones and recording length are set in ${esc(MAKER_APP)}.</div>`;
+  $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
+  document.querySelectorAll('[data-cs]').forEach(b => b.onclick = () => openCamSettings(b.dataset.cs));
+}
+const ZCOL = { watch:'#22d3ee', ignore:'#ef4444' };
+function zoneSvg() {
+  const poly = (z, cls) => { const p = z.pts.map(([x, y]) => `${Math.round(x * 1000)},${Math.round(y * 1000)}`).join(' ');
+    return `<polygon points="${p}" fill="${ZCOL[z.type]}" fill-opacity=".22" stroke="${ZCOL[z.type]}" stroke-width="5" vector-effect="non-scaling-stroke"${cls ? ' stroke-dasharray="8 6"' : ''}/>`; };
+  let out = S.zs.zones.map(z => poly(z)).join('');
+  if (S.zdraw) {
+    const d = S.zdraw;
+    if (d.pts.length > 1) out += `<polyline points="${d.pts.map(([x, y]) => `${Math.round(x * 1000)},${Math.round(y * 1000)}`).join(' ')}" fill="none" stroke="${ZCOL[d.type]}" stroke-width="3" vector-effect="non-scaling-stroke" stroke-dasharray="8 6"/>`;
+    out += d.pts.map(([x, y]) => `<circle cx="${x * 1000}" cy="${y * 1000}" r="9" fill="#fff" stroke="${ZCOL[d.type]}" stroke-width="3" vector-effect="non-scaling-stroke"/>`).join('');
+  }
+  return out;
+}
+function paintZones() {
+  const svg = $('zsvg'); if (svg) svg.innerHTML = zoneSvg();
+  const w = $('zwrap'); if (w) w.classList.toggle('drawing', !!S.zdraw);
+  const tools = $('ztools'); if (!tools) return;
+  tools.innerHTML = S.zdraw
+    ? `<span class="note" style="margin:0 0 6px;display:block">Tap the corners of the ${S.zdraw.type === 'watch' ? 'area to watch' : 'area to ignore'} on the picture (${S.zdraw.pts.length} so far).</span>
+       <button class="chip" id="zundo" ${S.zdraw.pts.length ? '' : 'disabled'}>↶ Undo point</button>
+       <button class="chip primary" id="zdone" ${S.zdraw.pts.length >= 3 ? '' : 'disabled'}>✓ Finish</button>
+       <button class="chip" id="zcancel">Cancel</button>`
+    : `<button class="chip" id="zaddw" ${S.zs.zones.length >= 8 ? 'disabled' : ''}>+ Area to watch</button>
+       <button class="chip" id="zaddi" ${S.zs.zones.length >= 8 ? 'disabled' : ''}>+ Area to ignore</button>`;
+  const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
+  on('zaddw', () => { S.zdraw = { type:'watch', pts:[] }; paintZones(); });
+  on('zaddi', () => { S.zdraw = { type:'ignore', pts:[] }; paintZones(); });
+  on('zundo', () => { S.zdraw.pts.pop(); paintZones(); });
+  on('zcancel', () => { S.zdraw = null; paintZones(); });
+  on('zdone', () => {
+    const n = S.zs.zones.filter(z => z.type === S.zdraw.type).length + 1;
+    S.zs.zones.push({ name:(S.zdraw.type === 'watch' ? 'Watch area ' : 'Ignore area ') + n, type:S.zdraw.type, pts:S.zdraw.pts });
+    S.zdraw = null; S.csDirty = true; renderCamSet();
+  });
+}
+function renderCamSet() {
+  const name = S.csName, d = dev(name);
+  const C = (S.camsets && S.camsets.cameras) || {};
+  if (!S.zs) S.zs = JSON.parse(JSON.stringify(C[name] || { sensitivity:'medium', zones:[], show:{ person:true, vehicle:true, animal:true, motion:true }, before:5, after:15 }));
+  const Z = S.zs;
+  const lastThumb = (S.events ? S.events.events : []).find(e => e.camera === name && e.clip && e.thumb);
+  const pic = lastThumb ? `/thumb/${lastThumb.clip}.jpg` : d.id ? snapUrl(d) : '';
+  const seg = (key, vals, label) => `<span class="seg">${vals.map(v => `<button data-${key}="${v}" class="${String(Z[key]) === String(v) ? 'on' : ''}">${label ? label(v) : v}</button>`).join('')}</span>`;
+  const sw = (k, title, sub) => `<div class="setrow"><span>${title}${sub ? `<small>${sub}</small>` : ''}</span><button class="switch ${Z.show[k] ? 'on' : ''}" data-show="${k}" aria-label="${title}"></button></div>`;
+  const lv = (S.camsets && S.camsets.levels) || ['low', 'medium', 'high'];
+  $('app').innerHTML = `<a class="back" id="back">‹ Camera settings</a>
+    <h2 class="sec">${esc(name)}</h2>
+    <h2 class="sec">Zones</h2>
+    <div class="zwrap" id="zwrap">${pic ? `<img alt="" src="${pic}" onerror="this.style.minHeight='180px'">` : '<div style="height:200px"></div>'}<svg id="zsvg" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg></div>
+    <div class="ctlrow" id="ztools"></div>
+    <div style="margin-top:8px">${Z.zones.map((z, i) => `<div class="zrow"><span class="sw" style="background:${ZCOL[z.type]}"></span><b>${esc(z.name)}</b><button class="btn" style="font-size:12px;color:#ffb4b4;padding:0 10px" data-zdel="${i}">Remove</button></div>`).join('')}</div>
+    <div class="note">No zones = the whole picture is watched. People, vehicles and animals count where they touch the ground, so draw over the ground you care about. Areas to ignore win over areas to watch. Plain motion (nothing detected) has no position, so zones don't filter it.</div>
+    <h2 class="sec">Detection sensitivity</h2>
+    <div class="setrow"><span>Sensitivity<small>${{ low:'Fewer, surer detections. Skips small, far-away objects.', medium:'Balanced.', high:'Catches more, including uncertain ones.' }[Z.sensitivity]}</small></span>${seg('sensitivity', lv, v => v[0].toUpperCase() + v.slice(1))}</div>
+    <h2 class="sec">Show in the timeline</h2>
+    ${sw('person', '👤 People')}${sw('vehicle', '🚗 Moving vehicles')}${sw('animal', '🐾 Animals')}
+    ${sw('motion', '🏃 Plain motion', 'Motion where nothing was detected (wind, shadows, rain). Doorbell presses always show.')}
+    <h2 class="sec">Recording length</h2>
+    <div class="setrow"><span>Before the event</span>${seg('before', (S.camsets && S.camsets.before) || [0, 5, 10, 15, 30], v => v + 's')}</div>
+    <div class="setrow"><span>After the event</span>${seg('after', (S.camsets && S.camsets.after) || [5, 10, 15, 30, 60, 120], v => v >= 60 ? v / 60 + 'm' : v + 's')}</div>
+    <div class="note">Used for clips this computer records. Recordings kept by ${esc(MAKER_APP)} follow that app's own length setting. Motion sensitivity and motion zones on the camera itself are also set there.</div>
+    <div class="savebar"><button class="big-btn red" id="cssave" style="background:var(--blue)">Save settings</button><div id="csmsg">${S.csMsg ? `<div class="note" style="margin:0">${esc(S.csMsg)}</div>` : ''}</div></div>`;
+  paintZones();
+  $('back').onclick = () => { if (S.csDirty && !confirm('Leave without saving these changes?')) return; S.csDirty = false; S.view = 'camsets'; S.zs = null; S.zdraw = null; S.csMsg = ''; window.scrollTo(0, 0); render(); };
+  $('zwrap').onclick = ev => {
+    if (!S.zdraw || S.zdraw.pts.length >= 20) return;
+    const r = $('zwrap').getBoundingClientRect();
+    S.zdraw.pts.push([Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height))]);
+    paintZones();
+  };
+  document.querySelectorAll('[data-zdel]').forEach(b => b.onclick = () => { Z.zones.splice(+b.dataset.zdel, 1); S.csDirty = true; S.csMsg = ''; renderCamSet(); });
+  ['sensitivity', 'before', 'after'].forEach(k => document.querySelectorAll(`[data-${k}]`).forEach(b => b.onclick = () => {
+    Z[k] = k === 'sensitivity' ? b.dataset[k] : +b.dataset[k]; S.csDirty = true; S.csMsg = ''; renderCamSet(); }));
+  document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { Z.show[b.dataset.show] = !Z.show[b.dataset.show]; S.csDirty = true; S.csMsg = ''; renderCamSet(); });
+  $('cssave').onclick = async () => {
+    if (S.zdraw) { S.csMsg = 'Finish or cancel the area you are drawing first.'; return renderCamSet(); }
+    $('cssave').disabled = true;
+    try {
+      const r = await fetch('/api/camsettings', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ camera:name, settings:Z }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'not saved');
+      S.zs = j; if (S.camsets) S.camsets.cameras[name] = j; S.csDirty = false;
+      S.csMsg = '✅ Saved. The timeline uses these right away, including recent events.';
+      load();
+    } catch (e) { S.csMsg = 'Could not save: ' + e.message; }
+    renderCamSet();
+  };
+}
+
+const sirenFor = name => S.sirens.find(s => s.name === name + ' Siren');
+async function siren(id, on) {
+  // Show the result right away (and the Stop bar), then confirm with the cameras.
+  S.sirens = S.sirens.map(x => (id === 'all' || x.id === id) ? { ...x, on } : x);
+  paintAlarm(on ? 'Sounding…' : 'Stopping…');
+  try {
+    const r = await fetch('/api/siren', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ id, on }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) alert('The siren command did not go through' + (j.error ? ': ' + j.error : '.') + ' Use ' + MAKER_APP + ' as a backup.');
+  } catch { alert('Could not reach the home computer. Use ' + MAKER_APP + ' as a backup.'); }
+  loadSirens();
+  paintSirenSlot();
+}
+function paintAlarm(note) {
+  const on = S.sirens.filter(s => s.on);
+  $('alarm').innerHTML = on.length ? `<div class="alarmbar"><span>🚨 ${note ? esc(note) + ' ' : ''}${esc(on.map(s => s.name.replace(/ Siren$/, '')).join(', '))}</span><button id="stopall">■ STOP</button></div>` : '';
+  if (on.length) $('stopall').onclick = () => siren('all', false);
+  // poll quickly while anything is sounding
+  clearTimeout(S.sirenPoll);
+  if (on.length) S.sirenPoll = setTimeout(loadSirens, 2000);
+}
+async function loadSirens() {
+  try { S.sirens = (await (await fetch('/api/sirens', { cache:'no-store' })).json()).sirens || []; } catch {}
+  paintAlarm('Siren sounding:');
+  paintSirenSlot();
+}
+// Press and hold to fire (nothing happens on a tap or while scrolling).
+function holdButton(el, ms, fire) {
+  if (!el) return;
+  el.classList.add('hold'); el.style.setProperty('--hold', ms / 1000 + 's');
+  let t = null;
+  const cancel = () => { clearTimeout(t); t = null; el.classList.remove('holding'); };
+  el.addEventListener('pointerdown', e => { e.preventDefault(); cancel(); void el.offsetWidth; el.classList.add('holding');
+    t = setTimeout(() => { cancel(); if (navigator.vibrate) navigator.vibrate(60); fire(); }, ms); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => el.addEventListener(ev, cancel));
+  el.addEventListener('contextmenu', e => e.preventDefault());
+  el.onclick = e => e.preventDefault();
+}
+// Two taps to fire: the first arms the button for 4 seconds.
+function armThen(btn, label, fire) {
+  if (btn.dataset.armed) { delete btn.dataset.armed; fire(); return; }
+  const old = btn.innerHTML; btn.dataset.armed = '1'; btn.classList.add('arm'); btn.innerHTML = label;
+  setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.classList.remove('arm'); btn.innerHTML = old; } }, 4000);
+}
+function openSOS() {
+  const n = S.sirens.length;
+  const bg = document.createElement('div'); bg.className = 'sheetbg';
+  bg.innerHTML = `<div class="sheet" role="dialog" aria-label="Emergency">
+    <h3>🚨 Emergency</h3>
+    <p>${n ? `Sounds the siren on ${n} camera${n > 1 ? 's' : ''} at once. Most camera sirens stop on their own after a short time, or tap Stop.` : 'No camera sirens are linked yet.'}</p>
+    ${n ? '<button class="big-btn red" id="sosall">Hold to sound all sirens</button>' : ''}
+    ${n ? '<button class="big-btn dark" id="sosstop">Stop all sirens</button>' : ''}
+    <a class="big-btn dark" href="tel:911">📞 Call 911</a>
+    <button class="big-btn dark" id="soscancel">Close</button></div>`;
+  document.body.appendChild(bg);
+  const close = () => bg.remove();
+  bg.onclick = e => { if (e.target === bg) close(); };
+  $('soscancel').onclick = close;
+  if (n) {
+    holdButton($('sosall'), 1500, () => { siren('all', true); close(); });
+    $('sosstop').onclick = () => { siren('all', false); close(); };
+  }
+}
+
+// Sound starts off on every video; the toggle turns it on. Holding on the picture plays at 2x.
+function videoControls(v, soundBtn, speedEl, layer) {
+  v.muted = true;
+  const paint = () => { soundBtn.classList.toggle('on', !v.muted); soundBtn.textContent = v.muted ? '🔇 Sound off' : '🔊 Sound on'; };
+  soundBtn.onclick = () => { v.muted = !v.muted; if (!v.muted && v.volume < 0.2) v.volume = 1; v.play().catch(() => {}); paint(); };
+  v.addEventListener('volumechange', paint); paint();
+  if (!speedEl || !layer) return;
+  // Layer over the picture (not the control bar): hold = 2x while held, tap = play/pause.
+  let t = null, fast = false, downAt = 0;
+  layer.addEventListener('pointerdown', e => {
+    e.preventDefault(); downAt = Date.now();
+    t = setTimeout(() => { fast = true; v.playbackRate = 2; speedEl.classList.add('on'); if (v.paused) v.play().catch(() => {}); if (navigator.vibrate) navigator.vibrate(20); }, 250);
+  });
+  const up = e => {
+    clearTimeout(t);
+    if (fast) { fast = false; v.playbackRate = 1; speedEl.classList.remove('on'); }
+    else if (e.type === 'pointerup' && Date.now() - downAt < 250) { v.paused ? v.play().catch(() => {}) : v.pause(); }
+  };
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(x => layer.addEventListener(x, up));
+  layer.addEventListener('contextmenu', e => e.preventDefault());
+}
+// Swipe the sheet down to close it.
+function swipeToClose(sheet, close) {
+  let y0 = null, dy = 0;
+  sheet.addEventListener('touchstart', e => { if (e.target.closest('.holdlayer,video,button')) return; y0 = e.touches[0].clientY; dy = 0; sheet.style.transition = 'none'; }, { passive:true });
+  sheet.addEventListener('touchmove', e => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); sheet.style.transform = `translateY(${dy}px)`; sheet.style.opacity = String(Math.max(0.4, 1 - dy / 400)); }, { passive:true });
+  sheet.addEventListener('touchend', () => {
+    if (y0 === null) return; y0 = null; sheet.style.transition = '';
+    if (dy > 90) { sheet.style.transform = 'translateY(100vh)'; setTimeout(close, 180); } else { sheet.style.transform = ''; sheet.style.opacity = ''; }
+  });
+}
+
+function openClip(e, set, start) {
+  if (S.liveOn) endLive();   // a recording is never shown over a running live view
+  set = set && set.length ? set : [e];
+  let cur = Math.max(0, start ? set.findIndex(x => x.clip === start) : 0);
+  const bg = document.createElement('div'); bg.className = 'sheetbg center';
+  bg.innerHTML = `<div class="sheet player" role="dialog" aria-label="Recording"><div class="grab"></div>
+    <div class="recbadge">⏺ RECORDING · not live</div>
+    <h3 id="vtitle"></h3><p id="vsub"></p>
+    ${set.length > 1 ? `<div class="camtabs">${set.map((x, i) => `<button class="tog" data-i="${i}">${esc(x.camera)}</button>`).join('')}</div>` : ''}
+    <div class="vwrap"><video id="vid" controls playsinline autoplay muted preload="auto"></video><div class="holdlayer" id="vlayer"></div><div class="speed" id="vspeed">2× ▶▶</div></div>
+    <div class="ctlrow"><button class="tog" id="vsound">🔇 Sound off</button><button class="tog" id="vfull">⛶ Full screen</button>${navigator.share ? '<button class="tog" id="vshare">⤴ Share</button>' : ''}<span class="note" style="margin:0;padding:6px 10px">Hold the picture for 2× · swipe down to close</span></div>
+    <div id="vmsg" class="note" style="margin-top:8px">Loading the recording…</div>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="big-btn dark" id="vcam" style="margin:0"></button><button class="big-btn dark" id="vclose" style="margin:0">Close</button></div></div>`;
+  document.body.appendChild(bg);
+  const v = $('vid'), close = () => { v.pause(); v.removeAttribute('src'); v.load(); bg.remove(); };
+  const show = i => {
+    cur = i; const x = set[i];
+    $('vtitle').innerHTML = `${esc(x.camera)} <span class="tags">${tagsOf([x])}</span>`;
+    $('vsub').textContent = `${x.type === 'linked' ? 'Linked recording (started by ' + (set.find(y => y.type !== 'linked' && y !== x) || {}).camera + ')' : KIND[x.type] || 'Motion'} · ${dayLabel(x.start)} ${fmtTime(x.start)}`.replace(' (started by undefined)', '');
+    $('vcam').textContent = `${x.camera} ›`;
+    if (x.duringLive) $('vsub').textContent += ' · saved inside a live-view recording';
+    bg.querySelectorAll('.camtabs .tog').forEach(b => b.classList.toggle('on', +b.dataset.i === i));
+    const m = $('vmsg'); if (m) m.textContent = 'Loading the recording…'; else bg.querySelector('.ctlrow').insertAdjacentHTML('afterend', '<div id="vmsg" class="note" style="margin-top:8px">Loading the recording…</div>');
+    v.src = `/clip/${x.clip}${x.at ? '#t=' + x.at : ''}`;
+    if (x.at) v.addEventListener('loadedmetadata', () => { if (v.currentTime < x.at - 1) v.currentTime = x.at; }, { once:true });
+    v.play().catch(() => {});
+  };
+  videoControls(v, $('vsound'), $('vspeed'), $('vlayer'));
+  $('vfull').onclick = () => fullScreen(v);
+  const sh = $('vshare');
+  if (sh) sh.onclick = async () => {
+    // Nothing leaves this app unless you pick where to send it in your phone's share sheet.
+    const x = set[cur]; sh.disabled = true; sh.textContent = '⤴ Preparing…';
+    try {
+      const blob = await (await fetch('/clip/' + x.clip)).blob();
+      const d = new Date(x.start), pad = n => String(n).padStart(2, '0');
+      const file = new File([blob], `${x.camera.replace(/[^\w -]/g, '')} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.mp4`, { type:'video/mp4' });
+      if (navigator.canShare && navigator.canShare({ files:[file] })) await navigator.share({ files:[file], title:x.camera });
+      else alert('This phone cannot share video files from here. Use full screen and save it instead.');
+    } catch (e) { if (e && e.name !== 'AbortError') alert('Could not share this recording.'); }
+    sh.disabled = false; sh.textContent = '⤴ Share';
+  };
+  bg.querySelectorAll('.camtabs .tog').forEach(b => b.onclick = () => show(+b.dataset.i));
+  swipeToClose(bg.querySelector('.sheet'), close);
+  v.onplaying = () => { const m = $('vmsg'); if (m) m.remove(); };
+  v.onerror = () => { const m = $('vmsg'); if (m) m.textContent = 'This recording could not be loaded. Older clips may have expired.'; };
+  bg.onclick = x => { if (x.target === bg) close(); };
+  $('vclose').onclick = close;
+  $('vcam').onclick = () => { const c = set[cur].camera; close(); go(c); };
+  show(cur);
+}
+
+// Live: low-latency direct stream (fragmented MP4 + Media Source) where supported,
+// HLS otherwise. Keeps playback pinned to the newest frames.
+function codecsFrom(buf) {
+  const find = tag => { for (let i = 0; i < buf.length - 8; i++) if (buf[i] === tag.charCodeAt(0) && buf[i+1] === tag.charCodeAt(1) && buf[i+2] === tag.charCodeAt(2) && buf[i+3] === tag.charCodeAt(3)) return i; return -1; };
+  const a = find('avcC'); if (a < 0) return null;
+  const hex = n => n.toString(16).padStart(2, '0');
+  const c = ['avc1.' + hex(buf[a+5]) + hex(buf[a+6]) + hex(buf[a+7])];
+  if (find('mp4a') >= 0) c.push('mp4a.40.2');
+  return `video/mp4; codecs="${c.join(', ')}"`;
+}
+async function playDirect(v, id, msg, onDrop) {
+  const MS = window.ManagedMediaSource || window.MediaSource;
+  if (!MS || !window.ReadableStream) return false;
+  const ctl = S.liveCtl = new AbortController();
+  const ms = new MS();
+  v.disableRemotePlayback = true;
+  v.src = URL.createObjectURL(ms);
+  await new Promise(r => ms.addEventListener('sourceopen', r, { once:true }));
+  const res = await fetch(`/live/${encodeURIComponent(id)}/stream.mp4?t=${Date.now()}`, { signal:ctl.signal });
+  if (!res.ok || !res.body) throw new Error('stream refused');
+  const reader = res.body.getReader();
+  let sb = null, queue = [], head = new Uint8Array(0), lastData = Date.now(), lastT = -1, stuckSince = 0, dropped = false;
+  const drop = why => { if (dropped || ctl.signal.aborted) return; dropped = true; if (onDrop) onDrop(why); };
+  const feed = () => { if (sb && !sb.updating && queue.length && ms.readyState === 'open') { try { sb.appendBuffer(queue.shift()); } catch (e) { queue = []; } } };
+  const kick = () => { if (v.paused) v.play().catch(() => {}); };
+  // Watchdog: stay at the live edge, keep it playing, and reconnect if it freezes.
+  const chase = setInterval(() => {
+    if (Date.now() - lastData > 8000) return drop('no data');
+    if (!v.buffered.length) return;
+    const end = v.buffered.end(v.buffered.length - 1);
+    const behind = end - v.currentTime;
+    if (behind > 1.5) v.currentTime = end - 0.3;          // fell behind: jump to now
+    else v.playbackRate = behind > 0.6 ? 1.15 : 1;        // small drift: catch up smoothly
+    kick();
+    if (v.currentTime !== lastT) { lastT = v.currentTime; stuckSince = 0; }
+    else if (!stuckSince) stuckSince = Date.now();
+    else if (Date.now() - stuckSince > 2500) {            // picture frozen with data waiting
+      if (behind > 0.4) { v.currentTime = end - 0.2; kick(); }
+      if (Date.now() - stuckSince > 6000) return drop('frozen');
+    }
+    if (sb && !sb.updating && v.currentTime - v.buffered.start(0) > 20) { try { sb.remove(0, v.currentTime - 10); } catch {} }
+  }, 250);
+  ctl.signal.addEventListener('abort', () => clearInterval(chase));
+  v.addEventListener('playing', () => { if (v.buffered.length) { const end = v.buffered.end(v.buffered.length - 1); if (end - v.currentTime > 0.8) v.currentTime = end - 0.3; } }, { once:true });
+  v.addEventListener('canplay', kick);
+  (async () => {
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        lastData = Date.now();
+        if (!sb) {
+          const merged = new Uint8Array(head.length + value.length); merged.set(head); merged.set(value, head.length); head = merged;
+          const type = codecsFrom(head);
+          if (!type) { if (head.length > 2e6) throw new Error('no video'); continue; }
+          sb = ms.addSourceBuffer(type); sb.mode = 'segments'; sb.addEventListener('updateend', () => { feed(); kick(); });
+          queue.push(head); head = null; feed(); continue;
+        }
+        queue.push(value); feed();
+      }
+      drop('ended');
+    } catch (e) { drop('error'); }
+  })();
+  kick();
+  return true;
+}
+function v0Badge() {
+  const v = $('livevid'), b = $('livebadge'); if (!v || !b) return;
+  v.addEventListener('playing', () => { b.hidden = false; });
+  v.addEventListener('waiting', () => { b.hidden = true; });
+}
+// End live view and show the camera page's snapshot again ("▶ Go live" to restart).
+function endLive(note) {
+  if (!S.liveOn) return;
+  stopTalk(); stopLiveStream(); S.liveOn = null; S.liveOff = route();
+  const v = $('livevid'); if (v) { v.pause(); v.removeAttribute('src'); }
+  syncLiveIndicator();
+  if (route()) { render(); if (note) { const h = document.querySelector('.hero'); if (h) h.insertAdjacentHTML('beforeend', `<div class="stamp">${esc(note)}</div>`); } }
+}
+// Live stops by itself after 3 minutes with nobody touching the screen (unless talking).
+const LIVE_IDLE = 3 * 60e3;
+function armLiveIdle() {
+  clearTimeout(S.liveIdle);
+  if (S.liveOn) S.liveIdle = setTimeout(() => { if (S.liveOn && !T.on) endLive('Live view ended after 3 minutes idle · tap ▶ Go live'); else armLiveIdle(); }, LIVE_IDLE);
+}
+['pointerdown', 'keydown', 'scroll'].forEach(ev => window.addEventListener(ev, () => { if (S.liveOn) armLiveIdle(); }, { passive:true }));
+// Hard to miss while live: red bar across the top, red dot in the tab title, app icon badge where supported.
+const BASE_TITLE = document.title;
+function syncLiveIndicator() {
+  const on = !!(S.liveOn && $('livevid'));
+  document.body.classList.toggle('islive', on);
+  const bar = $('livebar');
+  if (on && bar) { const n = route() || ''; bar.innerHTML = `<span>● LIVE · ${esc(n)}</span><button id="livebarstop">■ Stop</button>`; $('livebarstop').onclick = () => endLive(); }
+  document.title = on ? `🔴 LIVE · ${route() || ''}` : BASE_TITLE;
+  try { if (on) navigator.setAppBadge && navigator.setAppBadge(1).catch(() => {}); else navigator.clearAppBadge && navigator.clearAppBadge().catch(() => {}); } catch {}
+}
+setInterval(syncLiveIndicator, 1000);
+function stopLiveStream() { if (S.liveCtl) { try { S.liveCtl.abort(); } catch {} S.liveCtl = null; } }
+function paintLiveBtn(on) {
+  const b = $('golive'); if (!b) return;
+  b.textContent = on ? '■ Stop live' : '▶ Go live'; b.classList.toggle('stop', on);
+}
+async function startLive(id) {
+  const hero = document.querySelector('.hero'); if (!hero) return;
+  if (S.liveOn === id && $('livevid')) return;
+  stopLiveStream();
+  S.liveOn = id; S.liveOff = null;
+  hero.innerHTML = `<video id="livevid" playsinline autoplay muted style="width:100%;height:100%;object-fit:contain;background:#000"></video>
+    <div class="livebadge" id="livebadge" hidden>● LIVE NOW</div>
+    <div class="stamp" id="livemsg">Connecting…</div>`;
+  v0Badge();
+  const v = $('livevid'), msg = $('livemsg'), t0 = Date.now();
+  v.addEventListener('playing', () => { if (msg) msg.hidden = true; }, { once:true });
+  const sb = $('livesound'); if (sb) { sb.hidden = false; videoControls(v, sb, null); }
+  const fb = $('livefull'); if (fb) { fb.hidden = false; fb.onclick = () => fullScreen(v); }
+  paintLiveBtn(true);
+  const b = $('golive'); if (b) b.onclick = () => endLive();
+  armLiveIdle();
+  let restarts = 0;
+  // A weak camera link can drop or freeze the stream: reconnect on our own, quietly.
+  const reconnect = async why => {
+    if (S.liveOn !== id || !$('livevid')) return;
+    if (restarts++ > 20) { if (msg) msg.textContent = 'Live view keeps dropping (weak camera signal?). Tap ■ Stop live, then ▶ Go live.'; return; }
+    stopLiveStream(); S.liveOn = id;
+    if (msg) { msg.hidden = false; msg.textContent = 'Reconnecting…'; }
+    v.addEventListener('playing', () => { if (msg && S.liveOn === id) msg.hidden = true; }, { once:true });
+    await new Promise(r => setTimeout(r, Math.min(3000, 400 * restarts)));
+    if (S.liveOn !== id) return;
+    try { if (!await playDirect(v, id, msg, reconnect)) throw 0; } catch { reconnect('start'); }
+  };
+  let ok = false;
+  try { ok = await playDirect(v, id, msg, reconnect); } catch (e) { ok = false; }
+  if (ok) { v.onerror = () => reconnect('decode'); return; }
+  // fallback: HLS (a few seconds more delay)
+  v.src = `/live/${encodeURIComponent(id)}/index.m3u8?t=${Date.now()}`;
+  v.play().catch(() => {});
+  v.addEventListener('canplay', () => v.play().catch(() => {}));
+  let retried = false;
+  v.onerror = () => {
+    if (!retried && S.liveOn === id) { retried = true; if (msg) msg.textContent = 'Reconnecting…'; setTimeout(() => { v.src = `/live/${encodeURIComponent(id)}/index.m3u8?t=${Date.now()}`; v.play().catch(() => {}); }, 1500); return; }
+    if (msg) msg.textContent = 'Live view could not start. Try again in a moment.';
+  };
+}
+
+// Talk: off by default. Turning it on asks for the microphone, wakes live view (to hear the
+// answer) and streams your voice to the camera speaker until you turn it off or leave.
+const T = { on:false };
+async function startTalk(id) {
+  const btn = $('talkbtn');
+  if (!window.isSecureContext || !navigator.mediaDevices) { alert('Talking needs the secure address. Open https://' + location.host.replace(/:\d+$/, '') + ' instead.'); return; }
+  try {
+    btn.textContent = '🎙 Starting…';
+    T.stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true } });
+    startLive(id);
+    const r = await fetch('/api/talk/start', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ id }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'the camera did not accept audio');
+    T.token = j.token; T.on = true; T.queue = []; T.sending = false;
+    const ctx = T.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(T.stream), proc = T.proc = ctx.createScriptProcessor(4096, 1, 1);
+    const ratio = ctx.sampleRate / 16000;
+    proc.onaudioprocess = ev => {
+      if (!T.on) return;
+      const inp = ev.inputBuffer.getChannelData(0), n = Math.floor(inp.length / ratio), out = new Int16Array(n);
+      for (let i = 0; i < n; i++) { const x = inp[Math.floor(i * ratio)]; out[i] = Math.max(-1, Math.min(1, x)) * 0x7fff; }
+      T.queue.push(out.buffer); pump();
+    };
+    src.connect(proc); proc.connect(ctx.destination);
+    btn.classList.add('on'); btn.textContent = '🎙 Talking… tap to stop';
+  } catch (e) { stopTalk(); alert('Could not start talking: ' + (e.message || e)); }
+}
+async function pump() {
+  if (T.sending || !T.on) return; T.sending = true;
+  while (T.on && T.queue.length) {
+    const parts = T.queue.splice(0), size = parts.reduce((a, b) => a + b.byteLength, 0), all = new Uint8Array(size);
+    let o = 0; for (const p of parts) { all.set(new Uint8Array(p), o); o += p.byteLength; }
+    try { const r = await fetch('/api/talk/chunk?t=' + T.token, { method:'POST', headers:{ 'content-type':'application/octet-stream' }, body:all }); if (r.status === 410) { stopTalk(); break; } } catch {}
+  }
+  T.sending = false;
+}
+function stopTalk() {
+  const was = T.on || T.stream;
+  T.on = false;
+  try { T.proc && T.proc.disconnect(); } catch {} try { T.ctx && T.ctx.close(); } catch {}
+  if (T.stream) T.stream.getTracks().forEach(t => t.stop());
+  if (T.token) fetch('/api/talk/stop', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ token:T.token }) }).catch(() => {});
+  T.stream = T.ctx = T.proc = T.token = null;
+  const btn = $('talkbtn'); if (btn) { btn.classList.remove('on'); btn.textContent = '🎙 Talk'; }
+  return was;
+}
+window.addEventListener('pagehide', stopTalk);
+document.addEventListener('visibilitychange', () => {
+  // live view sleeps while the app is in the background (saves the camera battery) and comes back on return
+  if (document.hidden) { S.hiddenAt = Date.now(); stopTalk(); if (S.liveOn) { stopLiveStream(); S.liveOn = null; S.liveBg = true; } }
+  else if (S.liveBg) {
+    S.liveBg = false;
+    if (Date.now() - (S.hiddenAt || 0) > 60e3) { if (route()) go(null); }   // don't surprise-start live on reopen
+    else if (route()) render();
+  }
+});
+
+function wire() {
+  document.querySelectorAll('[data-siren-off]').forEach(b => b.onclick = () => siren(b.dataset.sirenOff, false));
+  document.querySelectorAll('[data-hint]').forEach(b => b.onclick = () => { S.q = b.dataset.hint; S.shown = 60; render(); });
+  const qc = $('qclear'); if (qc) qc.onclick = () => { S.q = ''; S.shown = 60; render(); };
+  document.querySelectorAll('.camchip[data-cam]').forEach(b => b.onclick = ev => {
+    ev.stopPropagation();
+    const set = b.dataset.set && S.rowSets[b.dataset.set];
+    if (set) openClip(set[0], set, b.dataset.clip); else go(b.dataset.cam);
+  });
+
+  document.querySelectorAll('.tile[data-cam]').forEach(el => el.onclick = () => go(el.dataset.cam));
+  document.querySelectorAll('.ev[data-cam]').forEach(el => el.onclick = () => {
+    const e = el.dataset.clip && (S.events.events || []).find(x => x.clip === el.dataset.clip);
+    if (e) openClip(e, S.rowSets && S.rowSets[e.clip]); else if (!route()) go(el.dataset.cam);
+  });
+  document.querySelectorAll('.chip[data-type]').forEach(b => b.onclick = () => { S.type = b.dataset.type; S.shown = 60; render(); });
+  const q = $('q');
+  if (q) q.oninput = e => { S.q = e.target.value; S.shown = 60; const pos = e.target.selectionStart; render(); const n = $('q'); n.focus(); n.setSelectionRange(pos, pos); };
+  const m = $('more'); if (m) m.onclick = () => { S.shown += 60; render(); };
+  const b = $('back'); if (b) b.onclick = () => { stopTalk(); stopLiveStream(); S.liveOn = null; S.liveOff = null; go(null); };
+  const gl = $('golive'); if (gl) gl.onclick = () => startLive(gl.dataset.id);
+  const tb = $('talkbtn'); if (tb) tb.onclick = () => T.on ? stopTalk() : startTalk(tb.dataset.id);
+  const cs = $('camset'); if (cs) cs.onclick = () => openCamSettings(cs.dataset.cam);
+  wireAroundRow();
+}
+
+async function load() {
+  try {
+    const r = await fetch('/api/events?limit=5000', { cache:'no-store' });
+    if (r.status === 401) { location.reload(); return; }
+    S.events = await r.json();
+    const dv = await (await fetch('/api/devices', { cache:'no-store' })).json();
+    S.devices = dv.devices || []; S.linked = !!dv.linked;
+    loadSirens();
+    if (!S.aroundAt || Date.now() - S.aroundAt > 5 * 60e3) loadAround();
+    if (!S.me) { try { S.me = await (await fetch('/api/me', { cache:'no-store' })).json(); maybeWelcome(); } catch {} }
+    if (!S.prefsLoaded) { try { S.prefs = await (await fetch('/api/prefs', { cache:'no-store' })).json(); S.prefsLoaded = true; } catch {} }
+    $('dot').className = 'dot'; $('st').textContent = 'Live';
+    if ((!document.activeElement || document.activeElement.id !== 'q') && (!editing() || !S.custDrawn) && !S.view && !S.liveOn) render();
+  } catch { $('dot').className = 'dot off'; $('st').textContent = 'Offline'; }
+}
+
+window.addEventListener("hashchange", () => { stopTalk(); stopLiveStream(); S.edit = false; S.view = null; S.liveOn = null; S.liveOff = null; S.shown = 60; S.type = 'all'; window.scrollTo(0, 0); S.snapAt = Date.now(); restart(); });
+let t1, t2;
+function start() {
+  load();
+  t1 = setInterval(load, 10000);
+  t2 = setInterval(() => { S.snapAt = Date.now(); if ((!document.activeElement || document.activeElement.id !== 'q') && !editing() && !S.view && !S.liveOn) render(); }, route() ? 30000 : 60000);
+}
+function stop() { clearInterval(t1); clearInterval(t2); }
+function restart() { stop(); render(); start(); }
+document.addEventListener('visibilitychange', () => { stop(); if (!document.hidden) { S.snapAt = Date.now(); start(); } });
+holdButton($('sospill'), 1000, openSOS);
+async function openPeople() { S.edit = false; S.view = 'people'; S.invite = null; window.scrollTo(0, 0); await loadUsers(); render(); }
+function openCustomize() { S.view = null; S.edit = true; S.custDrawn = false; window.scrollTo(0, 0); render(); }
+$('menu').onclick = openMenu;
+
+// Pull down on the camera grid: every camera takes a new picture now.
+(function pullToRefresh() {
+  const el = document.createElement('div'); el.className = 'ptr'; el.id = 'ptr'; document.body.appendChild(el);
+  let y0 = null, dy = 0, busy = false;
+  const allowed = () => !busy && window.scrollY <= 0 && !route() && !S.view && !editing() && !S.liveOn
+    && !document.querySelector('.sheetbg, .drawer, .bigview');
+  const show = (txt, pull) => { el.textContent = txt; el.style.transform = pull == null ? '' : `translate(-50%, ${Math.min(0, pull - 60)}px)`; };
+  document.addEventListener('touchstart', e => { y0 = allowed() && e.touches.length === 1 ? e.touches[0].clientY : null; dy = 0; }, { passive:true });
+  document.addEventListener('touchmove', e => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || window.scrollY > 0) { show('', 0); return; }
+    show(dy > 80 ? '↻ Release to refresh all cameras' : '↓ Pull to refresh all cameras', Math.min(dy, 80));
+  }, { passive:true });
+  document.addEventListener('touchend', () => {
+    if (y0 === null) return;
+    y0 = null;
+    if (dy > 80) refreshAll(); else show('', 0);
+    dy = 0;
+  });
+  async function refreshAll() {
+    busy = true; el.classList.add('busy'); show('↻ Refreshing all cameras…');
+    S.snapAt = S.freshAt = Date.now();
+    await load(); render();
+    const imgs = [...document.querySelectorAll('.tile img')];
+    await Promise.race([
+      Promise.all(imgs.map(i => i.complete ? null : new Promise(r => { i.addEventListener('load', r, { once:true }); i.addEventListener('error', r, { once:true }); }))),
+      new Promise(r => setTimeout(r, 20000)),
+    ]);
+    show(imgs.length ? '✓ Cameras refreshed' : '✓ Up to date');
+    setTimeout(() => { el.classList.remove('busy'); show('', 0); busy = false; }, 900);
+  }
+})();
+if (location.hash === '#/customize') history.replaceState(null, '', location.pathname);
+start();
+</script>
+</body>
+</html>

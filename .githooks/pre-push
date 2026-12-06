@@ -1,0 +1,9 @@
+#!/bin/bash
+# Runs the privacy check on everything about to be pushed. Turn on once per clone:
+#   git config core.hooksPath .githooks
+z=0000000000000000000000000000000000000000
+while read -r lref lsha rref rsha; do
+  [ "$lsha" = "$z" ] && continue
+  if [ "$rsha" = "$z" ]; then range="$lsha"; else range="$rsha..$lsha"; fi
+  node "$(git rev-parse --show-toplevel)/scripts/privacy-check.js" "$lsha" "$range" || exit 1
+done

@@ -1,0 +1,154 @@
+// "Around you": local alerts and news in the app, from open sources only.
+//  - Weather and emergency alerts from the US National Weather Service (api.weather.gov).
+//  - Local safety news for the home's town (Google News search feed), optional.
+//  - Any RSS/Atom feeds the household adds (city, police department, school district, local paper).
+//  - Alert texts forwarded from a phone (for example local police/city text alerts), sent in by an
+//    iPhone Shortcut automation to /api/around/inbox. Kept 14 days in ~/homecam/around-inbox.json.
+//  - Links to the neighborhood apps the household uses (they open in their own apps; their posts
+//    have no public feed, so they are not copied in).
+// The home's location lives only in ~/homecam/around.json on the home computer, rounded to about 1 km.
+// Fetched by the home computer and cached for 10 minutes, so phones never contact these sites.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const DIR = process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam');
+const FILE = path.join(DIR, 'around.json');
+const INBOX = path.join(DIR, 'around-inbox.json');
+const UA = 'self-home-security-dashboard (personal home use)';
+const TTL = 10 * 60e3;
+let cache = { at: 0, data: null }, pending = null, gen = 0;   // gen: bumped on every change, so an older fetch never overwrites it
+
+function readCfg() {
+  try { return { weather: true, news: true, feeds: [], links: [], ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; }
+  catch { return { weather: true, news: true, feeds: [], links: [] }; }
+}
+const okUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : null; } catch { return null; } };
+const round2 = v => Math.round(+v * 100) / 100;
+
+async function get(url, accept) {
+  const r = await fetch(url, { headers: { 'user-agent': UA, accept: accept || '*/*' }, signal: AbortSignal.timeout(12000), redirect: 'follow' });
+  if (!r.ok) throw new Error(new URL(url).hostname + ' ' + r.status);
+  const len = +r.headers.get('content-length') || 0;
+  if (len > 3e6) throw new Error('feed too large');
+  return r;
+}
+
+async function setConfig(input) {
+  const cur = readCfg();
+  const cfg = {
+    weather: input.weather !== false,
+    news: input.news !== false,
+    feeds: (Array.isArray(input.feeds) ? input.feeds : cur.feeds).slice(0, 10)
+      .map(f => ({ name: String(f && f.name || '').replace(/[^\p{L}\p{N} .,'&()-]/gu, '').trim().slice(0, 40), url: okUrl(f && f.url) }))
+      .filter(f => f.url).map(f => ({ ...f, name: f.name || new URL(f.url).hostname })),
+    links: (Array.isArray(input.links) ? input.links : cur.links || []).slice(0, 6)
+      .map(f => ({ name: String(f && f.name || '').replace(/[^\p{L}\p{N} .,'&()-]/gu, '').trim().slice(0, 30), url: okUrl(f && f.url) }))
+      .filter(f => f.url && f.name),
+    lat: cur.lat, lon: cur.lon, place: cur.place, state: cur.state,
+  };
+  if (input.lat != null && input.lon != null) {
+    const lat = round2(input.lat), lon = round2(input.lon);
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new Error('bad location');
+    cfg.lat = lat; cfg.lon = lon; cfg.place = null; cfg.state = null;
+    try {   // town name for the news search (US only; elsewhere news needs a feed added by hand)
+      const p = await (await get(`https://api.weather.gov/points/${lat},${lon}`, 'application/geo+json')).json();
+      const rl = p.properties && p.properties.relativeLocation && p.properties.relativeLocation.properties;
+      if (rl) { cfg.place = String(rl.city || '').slice(0, 60); cfg.state = String(rl.state || '').slice(0, 20); }
+    } catch {}
+  }
+  if (input.clearLocation) { delete cfg.lat; delete cfg.lon; delete cfg.place; delete cfg.state; }
+  fs.writeFileSync(FILE + '.tmp', JSON.stringify(cfg, null, 1), { mode: 0o600 });
+  fs.renameSync(FILE + '.tmp', FILE);
+  cache = { at: 0, data: null }; gen++;
+  return publicCfg(cfg);
+}
+const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, feeds: c.feeds, links: c.links || [], texts: readInbox().length });
+
+// ---- forwarded alert texts ----
+function readInbox() { try { return JSON.parse(fs.readFileSync(INBOX, 'utf8')); } catch { return []; } }
+function addText(text, from, by) {
+  text = String(text || '').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').trim().slice(0, 1500);
+  if (!text) throw new Error('empty message');
+  from = String(from || '').replace(/[^\p{L}\p{N} +()-]/gu, '').trim().slice(0, 30);
+  const cutoff = Date.now() - 14 * 864e5;
+  const list = readInbox().filter(m => m.time > cutoff);
+  if (list.some(m => m.text === text && Date.now() - m.time < 6 * 3600e3)) return { duplicate: true };   // same text from two phones
+  list.unshift({ text, from, time: Date.now(), by: String(by || '').slice(0, 40) });
+  fs.writeFileSync(INBOX + '.tmp', JSON.stringify(list.slice(0, 100)), { mode: 0o600 });
+  fs.renameSync(INBOX + '.tmp', INBOX);
+  cache = { at: 0, data: null }; gen++;
+  return { saved: true };
+}
+function textItems() {
+  return readInbox().map(m => {
+    const url = (m.text.match(/https?:\/\/[^\s<>"')]+/) || [])[0];
+    const lines = m.text.split(/\n+/);
+    return { kind: 'text', title: lines[0].slice(0, 200), detail: lines.slice(1).join(' ').slice(0, 300) || (lines[0].length > 200 ? lines[0].slice(200, 500) : ''),
+      link: okUrl(url) || null, source: m.from ? 'Text from ' + m.from : 'Text alert', time: m.time };
+  });
+}
+
+// Minimal RSS / Atom reader: titles, links, dates. No HTML from feeds is ever shown.
+const strip = s => String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]*>/g, '')
+  .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/\s+/g, ' ').trim();
+function parseFeed(xml, source, kind) {
+  const out = [];
+  const blocks = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || xml.match(/<entry[\s>][\s\S]*?<\/entry>/gi) || [];
+  for (const b of blocks.slice(0, 40)) {
+    const tag = t => { const m = new RegExp(`<${t}[^>]*>([\\s\\S]*?)<\\/${t}>`, 'i').exec(b); return m ? m[1] : ''; };
+    let link = strip(tag('link'));
+    if (!link) { const m = /<link[^>]*href="([^"]+)"/i.exec(b); link = m ? m[1].replace(/&amp;/g, '&') : ''; }
+    const t = Date.parse(strip(tag('pubDate') || tag('published') || tag('updated') || tag('dc:date')));
+    let title = strip(tag('title')); const src = strip(tag('source'));
+    if (src && title.endsWith(' - ' + src)) title = title.slice(0, -(src.length + 3));
+    if (/\bobituar(y|ies)\b|\bobits?\b|celebration of life/i.test(title)) continue;   // not safety news
+    if (title && okUrl(link)) out.push({ kind, title: title.slice(0, 200), link: okUrl(link), source: src || source, time: isNaN(t) ? null : t });
+  }
+  return out;
+}
+
+async function build() {
+  const cfg = readCfg(), items = [], errors = [];
+  const jobs = [];
+  if (cfg.lat != null && cfg.weather) jobs.push((async () => {
+    const j = await (await get(`https://api.weather.gov/alerts/active?point=${cfg.lat},${cfg.lon}`, 'application/geo+json')).json();
+    for (const f of (j.features || []).slice(0, 20)) {
+      const p = f.properties || {};
+      items.push({ kind: 'alert', title: String(p.headline || p.event || 'Weather alert').slice(0, 200), detail: (d => d.length > 140 ? d.slice(0, 140).replace(/[;,]?\s*\S*$/, '') + '…' : d)(String(p.areaDesc || '')),
+        severity: p.severity || '', link: okUrl(p['@id'] || f.id) || 'https://alerts.weather.gov/', source: 'National Weather Service',
+        time: Date.parse(p.sent || p.effective) || null, until: Date.parse(p.ends || p.expires) || null });
+    }
+  })().catch(e => errors.push('alerts: ' + e.message)));
+  if (cfg.place && cfg.news) jobs.push((async () => {
+    const q = `"${cfg.place}" ${cfg.state || ''} (police OR crime OR fire OR theft OR "road closure" OR emergency) when:7d`;
+    const xml = await (await get('https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=' + encodeURIComponent(q), 'application/rss+xml')).text();
+    items.push(...parseFeed(xml, 'Local news', 'news').slice(0, 25));
+  })().catch(e => errors.push('news: ' + e.message)));
+  for (const f of cfg.feeds) jobs.push((async () => {
+    const xml = await (await get(f.url, 'application/rss+xml, application/atom+xml, application/xml, text/xml')).text();
+    items.push(...parseFeed(xml.slice(0, 3e6), f.name, 'feed').slice(0, 15));
+  })().catch(e => errors.push(f.name + ': ' + e.message)));
+  await Promise.all(jobs);
+  items.push(...textItems());
+  const weekAgo = Date.now() - 7 * 864e5;
+  const seen = new Set();
+  const list = items.filter(i => (i.kind === 'alert' || !i.time || i.time > weekAgo) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
+    .sort((a, b) => (urgent(b) - urgent(a)) || ((b.time || 0) - (a.time || 0)))
+    .slice(0, 60);
+  return { ...publicCfg(cfg), items: list, errors, updated: Date.now() };
+}
+
+// Active weather alerts and texts from the last 24 hours go first.
+const urgent = i => i.kind === 'alert' || (i.kind === 'text' && Date.now() - i.time < 864e5) ? 1 : 0;
+
+async function feed(force) {
+  if (!force && cache.data && Date.now() - cache.at < TTL) return cache.data;
+  if (pending && pending.gen === gen) return pending;
+  const g = gen;
+  const p = build().then(d => { if (g === gen) cache = { at: Date.now(), data: d }; return d; }).finally(() => { if (pending === p) pending = null; });
+  p.gen = g; pending = p;
+  return p;
+}
+
+module.exports = { feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed };

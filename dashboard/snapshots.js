@@ -1,0 +1,102 @@
+// Optional Scrypted link for camera snapshots. Needs a Scrypted user for the dashboard:
+// username in HOMECAM_SCRYPTED_USER (default "dashboard"), password in ~/homecam/.dashboard-cred.
+// Snapshots are cached so battery cameras are not woken more than once a minute.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const USER = process.env.HOMECAM_SCRYPTED_USER || 'dashboard';
+const CRED = process.env.HOMECAM_SCRYPTED_CRED || path.join(os.homedir(), 'homecam', '.dashboard-cred');
+const BASE = process.env.HOMECAM_SCRYPTED_URL || 'https://127.0.0.1:10443';
+const TTL = +(process.env.HOMECAM_SNAPSHOT_TTL || 60) * 1000;
+
+let client = null, connecting = null, lastError = null;
+const cache = new Map();   // id -> { at, buf }
+const inflight = new Map();
+
+async function connect() {
+  if (client) return client;
+  if (connecting) return connecting;
+  connecting = (async () => {
+    let password;
+    try { password = fs.readFileSync(CRED, 'utf8').trim(); } catch { throw new Error('no dashboard credential file'); }
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'; // local self-signed Scrypted cert on 127.0.0.1 only
+    const { connectScryptedClient } = require('@scrypted/client');
+    const c = await connectScryptedClient({ baseUrl: BASE, pluginId: '@scrypted/core', username: USER, password });
+    c.onClose = () => { client = null; };
+    client = c; lastError = null;
+    return c;
+  })();
+  try { return await connecting; } catch (e) { lastError = String(e.message || e); throw e; } finally { connecting = null; }
+}
+
+async function cameras() {
+  const c = await connect();
+  const state = c.systemManager.getSystemState();
+  return Object.entries(state)
+    .filter(([, s]) => (s.interfaces?.value || []).includes('Camera'))
+    .map(([id, s]) => ({ id, name: s.name?.value, online: s.online?.value !== false }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function devices() {
+  const c = await connect();
+  const state = c.systemManager.getSystemState();
+  return Object.entries(state)
+    .filter(([, s]) => (s.interfaces?.value || []).includes('Camera'))
+    .map(([id, s]) => ({
+      id, name: s.name?.value,
+      type: s.type?.value || 'Camera',
+      online: s.online?.value !== false,
+      battery: typeof s.batteryLevel?.value === 'number' ? Math.round(s.batteryLevel.value) : null,
+      model: s.info?.value?.model || null,
+      doorbell: (s.interfaces?.value || []).includes('BinarySensor'),
+      talk: (s.interfaces?.value || []).includes('Intercom'),
+    }));
+}
+
+const failed = new Map();   // id -> time of last failed picture
+// fresh: someone pulled down to refresh, so a picture older than 10 seconds is retaken.
+async function snapshot(id, fresh) {
+  const hit = cache.get(id);
+  if (hit && Date.now() - hit.at < (fresh ? 10e3 : TTL)) return hit.buf;
+  if (inflight.has(id)) return inflight.get(id);
+  // A camera that just failed (flat battery, offline) is left alone for 10 minutes: otherwise
+  // each failed picture makes the camera service try to wake it with a live view.
+  const f = failed.get(id);
+  if (f && Date.now() - f < 10 * 60e3) { if (hit) return hit.buf; throw new Error('camera not answering; will retry later'); }
+  const p = (async () => {
+    const c = await connect();
+    const dev = c.systemManager.getDeviceById(id);
+    if (!dev || !dev.takePicture) throw new Error('not a camera');
+    if (dev.batteryLevel === 0) throw new Error('battery empty');   // a flat camera can't take a picture
+    const t0 = Date.now();
+    const mo = await dev.takePicture({ reason: 'periodic' });
+    // very slow = the camera did not answer and a placeholder came back: treat as a failure
+    if (Date.now() - t0 > 12e3) { failed.set(id, Date.now()); }
+    const buf = await c.mediaManager.convertMediaObjectToBuffer(mo, 'image/jpeg');
+    cache.set(id, { at: Date.now(), buf });
+    return buf;
+  })();
+  inflight.set(id, p);
+  try { const b = await p; if (Date.now() - (failed.get(id) || 0) > 15e3) failed.delete(id); return b; }
+  catch (e) { failed.set(id, Date.now()); if (hit) return hit.buf; throw e; }
+  finally { inflight.delete(id); }
+}
+
+// Camera sirens (plugins such as Ring expose one per siren-capable camera, named "<camera> Siren").
+async function sirens() {
+  const c = await connect();
+  return Object.entries(c.systemManager.getSystemState())
+    .filter(([, s]) => s.type?.value === 'Siren' && (s.interfaces?.value || []).includes('OnOff'))
+    .map(([id, s]) => ({ id, name: s.name?.value, on: !!s.on?.value }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function setSiren(id, on) {
+  if (!(await sirens()).some(s => s.id === id)) throw new Error('not a siren');
+  const d = (await connect()).systemManager.getDeviceById(id);
+  await (on ? d.turnOn() : d.turnOff());
+}
+
+module.exports = { connect, cameras, devices, snapshot, sirens, setSiren, status: () => ({ connected: !!client, error: lastError }) };

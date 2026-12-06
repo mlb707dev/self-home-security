@@ -1,0 +1,49 @@
+# Working on this repo
+
+A self-hosted home security dashboard: a small Node server (`dashboard/server.js`, no framework)
+that talks to Scrypted, plus a single-page app (`dashboard/index.html`, plain JS, no build step).
+
+## How changes go live
+
+- `main` is what runs at home. The home computer checks GitHub every 5 minutes
+  (`scripts/autodeploy.js`) and installs the newest `main` automatically.
+- Before installing, every `.js` file must pass `node --check`. After installing, the dashboard must
+  answer and stay up for 15 seconds, otherwise the previous version is put back automatically.
+- Only files in `dashboard/` (`*.js`, `*.html`, `icons/`) are deployed. No `npm install` happens on
+  deploy, so do not add new npm dependencies; Node built-ins and `@scrypted/client` only.
+- The running version and any failed update show on the Customize screen (admins only).
+
+## Before pushing to main
+
+1. `node --check dashboard/*.js`
+2. Check the page script parses:
+   `node -e "const h=require('fs').readFileSync('dashboard/index.html','utf8');new Function(h.match(/<script>([\s\S]*)<\/script>/)[1])"`
+3. Keep changes small and focused; one commit per fix with a plain-language message.
+4. This repository is public: no personal names, addresses, IPs, email addresses, keys or
+   account details in code, comments, docs or commit messages. Configuration and secrets live
+   only on the home computer (`~/homecam/`), never in the repo.
+
+A cloud session cannot reach the cameras, so it cannot watch live video or play clips. Say what
+was not verified and ask the owner to check on their phone after the update lands (about 5 minutes).
+
+## Layout
+
+- `dashboard/server.js` – HTTP server, sign-in (pairing key, personal links, Tailscale identity), API routes
+- `dashboard/index.html` – the whole app UI (camera tiles, activity, search, live view, player, people, customize)
+- `dashboard/snapshots.js` – Scrypted connection, devices, snapshots, sirens
+- `dashboard/livestream.js` – live view (fragmented MP4 over HTTP, HLS fallback)
+- `dashboard/labeler.js` – downloads camera recordings and labels people / vehicles / animals on-device
+- `dashboard/talk.js` – two-way audio through the camera speaker
+- `dashboard/camsettings.js` – per-camera zones, sensitivity, what shows in the timeline, recording length
+- `dashboard/around.js` – "Around you": weather alerts, local safety news and added RSS feeds (location only in `~/homecam/around.json`)
+- `scripts/`, `launchd/` – install scripts and background jobs for the home computer
+- `scripts/privacy-check.js` – blocks personal details from reaching this public repo
+- `docs/` – setup guides
+
+## Product rules
+
+- Security first: anything that can sound a siren or open a microphone is off by default and
+  needs press-and-hold or an explicit toggle.
+- Live view must be obvious when on (badge, red bar) and stops by itself when unattended.
+- Recordings and live view must never look alike.
+- Phone-first: test layouts at 375 px wide.
