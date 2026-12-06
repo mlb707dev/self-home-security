@@ -146,7 +146,10 @@
   .qsum { color:var(--mid); font-size:13px; margin:2px 4px 8px; } .qsum b { color:var(--text); }
   .hints { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 8px; } .hints .chip { font-size:12px; padding:5px 10px; }
   .drawerbg { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:60; }
-  .drawer { position:fixed; top:0; bottom:0; right:0; width:min(300px, 84vw); background:var(--card); border-left:1px solid var(--line); z-index:61; padding:calc(14px + env(safe-area-inset-top)) 12px 20px; box-sizing:border-box; overflow-y:auto; }
+  .hleft { display:flex; align-items:center; gap:10px; min-width:0; }
+  #menu { margin:0; padding:6px 10px; font-size:16px; line-height:1; }
+  .drawerbg { transition:opacity .2s ease; }
+  .drawer { position:fixed; top:0; bottom:0; left:0; width:min(300px, 84vw); background:var(--card); border-right:1px solid var(--line); transition:transform .2s ease; touch-action:pan-y; z-index:61; padding:calc(14px + env(safe-area-inset-top)) 12px 20px; box-sizing:border-box; overflow-y:auto; }
   .drawer h3 { margin:2px 6px 12px; font-size:17px; display:flex; justify-content:space-between; align-items:center; }
   .drawer .mi { display:flex; align-items:center; gap:12px; width:100%; background:none; border:0; border-radius:10px; color:var(--text); font-size:16px; padding:12px 8px; cursor:pointer; text-align:left; text-decoration:none; box-sizing:border-box; }
   .drawer .mi:active, .drawer .mi.on { background:#222733; } .drawer .mi .i { width:24px; text-align:center; font-size:19px; }
@@ -176,9 +179,9 @@
 <body>
 <div id="livebar" class="livebar"></div>
 <header>
-  <h1 id="home" role="button" tabindex="0" title="Home" style="cursor:pointer"><img src="/icon-192.png" alt="">Self-Led Home Security System</h1>
+  <div class="hleft"><button class="gear" id="menu" aria-label="Menu">☰</button><h1 id="home" role="button" tabindex="0" title="Home" style="cursor:pointer"><img src="/icon-192.png" alt="">Self-Led Home Security System</h1></div>
   <div class="pills"><button class="sospill" id="sospill" aria-label="Emergency: press and hold">🚨 Hold for SOS</button><span id="sirenslot" style="display:contents"></span></div>
-  <div class="status"><span id="dot" class="dot"></span><span id="st">connecting…</span><button class="gear" id="menu" aria-label="Menu">☰<span class="glbl"> Menu</span></button></div>
+  <div class="status"><span id="dot" class="dot"></span><span id="st">connecting…</span></div>
 </header>
 <div id="alarm"></div>
 <main id="app"></main>
@@ -644,8 +647,8 @@ function render() {
 }
 
 // Side menu: everything that isn't the cameras themselves.
-function openMenu() {
-  closeMenu();
+function openMenu(dragging) {
+  closeMenu(true);
   const admin = isAdmin();
   const bg = document.createElement('div'); bg.className = 'drawerbg'; bg.id = 'drawerbg';
   const dr = document.createElement('nav'); dr.className = 'drawer'; dr.id = 'drawer'; dr.setAttribute('aria-label', 'Menu');
@@ -662,10 +665,31 @@ function openMenu() {
     ${item('customize', '⚙️', 'Customize', 'Camera order, tile size, activity')}` : ''}
     <div class="msec">This device</div>
     <div class="note" style="margin:4px 6px">Signed in as ${esc(S.me ? S.me.name || 'you' : 'you')}${S.me && S.me.role ? ' · ' + (S.me.role === 'admin' ? 'Admin' : 'Viewer') : ''}</div>`;
+  // Slides in from the left; while a swipe is opening it, the swipe moves it instead.
+  dr.style.transform = 'translateX(-100%)'; bg.style.opacity = '0';
   document.body.append(bg, dr);
-  bg.onclick = closeMenu; $('mclose').onclick = closeMenu;
+  if (!dragging) { void dr.offsetWidth; dr.style.transform = ''; bg.style.opacity = ''; }
+  bg.onclick = () => closeMenu(); $('mclose').onclick = () => closeMenu();
+  // Swipe left on the menu to put it away; it follows the finger.
+  let x0 = null, y0 = 0, dx = 0, mode = null;
+  const follow = e => { if (e.target.closest('input, textarea, select')) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; mode = null; };
+  dr.addEventListener('touchstart', follow, { passive:true }); bg.addEventListener('touchstart', follow, { passive:true });
+  const move = e => {
+    if (x0 === null || mode === 'no') return;
+    const ddx = e.touches[0].clientX - x0, ddy = e.touches[0].clientY - y0;
+    if (!mode) { if (Math.abs(ddx) < 10 && Math.abs(ddy) < 10) return; mode = ddx < 0 && Math.abs(ddx) > Math.abs(ddy) * 1.3 ? 'x' : 'no'; if (mode === 'no') return; }
+    dx = Math.min(0, ddx); dr.style.transition = bg.style.transition = 'none';
+    dr.style.transform = `translateX(${dx}px)`; bg.style.opacity = String(1 + dx / dr.offsetWidth);
+  };
+  dr.addEventListener('touchmove', move, { passive:true }); bg.addEventListener('touchmove', move, { passive:true });
+  const end = () => {
+    if (x0 === null) return; x0 = null; if (mode !== 'x') return;
+    dr.style.transition = bg.style.transition = '';
+    if (-dx > dr.offsetWidth / 4) closeMenu(); else { dr.style.transform = ''; bg.style.opacity = ''; }
+  };
+  dr.addEventListener('touchend', end); bg.addEventListener('touchend', end);
   dr.querySelectorAll('[data-mi]').forEach(b => b.onclick = () => {
-    const w = b.dataset.mi; closeMenu();
+    const w = b.dataset.mi; closeMenu(true);
     if (w === 'around') openAround();
     else if (w === 'notify') openNotify();
     else if (w === 'alerts') openAlerts();
@@ -676,7 +700,15 @@ function openMenu() {
     else if (w === 'customize') openCustomize();
   });
 }
-function closeMenu() { ['drawerbg', 'drawer'].forEach(id => { const el = $(id); if (el) el.remove(); }); }
+function closeMenu(now) {
+  const dr = $('drawer'), bg = $('drawerbg');
+  if (!dr && !bg) return;
+  [dr, bg].forEach(el => el && el.removeAttribute('id'));
+  const gone = () => [dr, bg].forEach(el => el && el.remove());
+  if (now || !dr) return gone();
+  dr.style.transform = 'translateX(-100%)'; if (bg) bg.style.opacity = '0';
+  setTimeout(gone, 200);
+}
 
 // ---- Around you: local alerts and safety news ----
 async function loadAround(fresh) {
@@ -1483,7 +1515,7 @@ function renderAlerts() {
 }
 // The logo always leads home: closes any recording, menu or settings screen.
 function goHome() {
-  closeMenu(); document.querySelectorAll('.sheetbg').forEach(x => x.remove());
+  closeMenu(true); document.querySelectorAll('.sheetbg').forEach(x => x.remove());
   stopTalk(); stopLiveStream(); S.liveOn = null; S.liveOff = null; S.edit = false; S.view = null; window.scrollTo(0, 0);
   if (location.hash) go(null); else render();
 }
@@ -1519,7 +1551,7 @@ document.addEventListener('visibilitychange', () => { stop(); if (!document.hidd
 holdButton($('sospill'), 1000, openSOS);
 async function openPeople() { S.edit = false; S.view = 'people'; S.invite = null; window.scrollTo(0, 0); await loadUsers(); render(); }
 function openCustomize() { S.view = null; S.edit = true; S.custDrawn = false; window.scrollTo(0, 0); render(); }
-$('menu').onclick = openMenu;
+$('menu').onclick = () => openMenu();
 
 // Pull down on the camera grid: every camera takes a new picture now.
 (function pullToRefresh() {
@@ -1556,6 +1588,7 @@ $('menu').onclick = openMenu;
 })();
 // Swipe right anywhere on a screen that has a "‹ back" link to go back (camera → all cameras,
 // settings → home…). The screen follows the finger; let go past a third of the way to leave.
+// On the home screen, where there is nothing to go back to, the same swipe pulls the menu out.
 (function swipeBack() {
   const app = $('app');
   let x0 = null, y0 = 0, dx = 0, mode = null;            // mode: null (undecided), 'x' (ours), 'no'
@@ -1564,7 +1597,7 @@ $('menu').onclick = openMenu;
   const reset = animate => { app.style.transition = animate ? 'transform .2s ease, opacity .2s ease' : 'none'; app.style.transform = ''; app.style.opacity = ''; };
   document.addEventListener('touchstart', e => {
     x0 = null; mode = null; dx = 0;
-    if (e.touches.length !== 1 || !$('back') || blocked(e.target)) return;
+    if (e.touches.length !== 1 || blocked(e.target)) return;
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
   }, { passive:true });
   document.addEventListener('touchmove', e => {
@@ -1572,18 +1605,31 @@ $('menu').onclick = openMenu;
     const ddx = e.touches[0].clientX - x0, ddy = e.touches[0].clientY - y0;
     if (!mode) { if (Math.abs(ddx) < 12 && Math.abs(ddy) < 12) return; mode = ddx > 0 && Math.abs(ddx) > Math.abs(ddy) * 1.5 ? 'x' : 'no'; if (mode === 'no') return; }
     dx = Math.max(0, ddx);
+    if (!$('back')) {
+      if (!$('drawer')) openMenu(true);
+      const dr = $('drawer'), bg = $('drawerbg'), w = dr.offsetWidth;
+      dr.style.transition = bg.style.transition = 'none';
+      dr.style.transform = `translateX(${Math.min(0, dx - w)}px)`; bg.style.opacity = String(Math.min(1, dx / w));
+      return;
+    }
     app.style.transition = 'none'; app.style.transform = `translateX(${dx}px)`; app.style.opacity = String(1 - Math.min(dx / innerWidth, 1) * 0.4);
   }, { passive:true });
   const end = () => {
     if (x0 === null || mode !== 'x') { x0 = null; return; }
     x0 = null;
+    const dr = $('drawer');
+    if (dr && !$('back')) {
+      const bg = $('drawerbg'); dr.style.transition = bg.style.transition = '';
+      if (dx > dr.offsetWidth / 4) { dr.style.transform = ''; bg.style.opacity = ''; } else closeMenu();
+      return;
+    }
     const b = $('back');
     if (dx > Math.min(120, innerWidth / 3) && b) {
       app.style.transition = 'transform .15s ease, opacity .15s ease'; app.style.transform = `translateX(${innerWidth}px)`; app.style.opacity = '0';
       setTimeout(() => { b.click(); reset(false); }, 150);
     } else reset(true);
   };
-  document.addEventListener('touchend', end); document.addEventListener('touchcancel', () => { if (x0 !== null) { x0 = null; reset(true); } });
+  document.addEventListener('touchend', end); document.addEventListener('touchcancel', () => { if (x0 !== null) { x0 = null; reset(true); if (mode === 'x' && !$('back') && $('drawer')) closeMenu(); } });
 })();
 if (location.hash === '#/customize') history.replaceState(null, '', location.pathname);
 start();
