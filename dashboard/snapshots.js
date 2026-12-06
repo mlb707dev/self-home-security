@@ -14,7 +14,8 @@ const BATTERY_TTL = +(process.env.HOMECAM_SNAPSHOT_BATTERY_TTL || 30) * 1000;
 const ttlFor = id => { try { const s = client && client.systemManager.getSystemState()[id]; return s && typeof s.batteryLevel?.value === 'number' ? BATTERY_TTL : TTL; } catch { return TTL; } };
 
 let client = null, connecting = null, lastError = null;
-const cache = new Map();   // id -> { at, buf }
+const cache = new Map();   // id -> { at, buf, sig, changedAt }: changedAt = when the camera last sent a picture that differs from the one before
+const crypto = require('crypto');
 const inflight = new Map();
 
 async function connect() {
@@ -60,13 +61,20 @@ async function devices() {
       model: s.info?.value?.model || null,
       doorbell: (s.interfaces?.value || []).includes('BinarySensor'),
       talk: (s.interfaces?.value || []).includes('Intercom'),
+      pictureAt: cache.get(id)?.changedAt || null,
     }));
 }
 
 const failed = new Map();   // id -> time of last failed picture
 // fresh: someone pulled down to refresh, so a picture older than 10 seconds is retaken.
+// While a camera's video is streaming (live view, a recording), a still picture taken from it
+// can come back half-drawn: grey smears where the frame wasn't complete. The last good picture
+// stays up instead, and a new one is taken once the stream has ended.
+let busy = () => false;
+const setBusy = f => { busy = f; };
 async function snapshot(id, fresh) {
   const hit = cache.get(id);
+  if (hit && busy(id)) return hit.buf;
   if (hit && Date.now() - hit.at < (fresh ? 10e3 : ttlFor(id))) return hit.buf;
   if (inflight.has(id)) return inflight.get(id);
   // A camera that just failed (flat battery, offline) is left alone for 10 minutes: otherwise
@@ -83,7 +91,10 @@ async function snapshot(id, fresh) {
     // very slow = the camera did not answer and a placeholder came back: treat as a failure
     if (Date.now() - t0 > 12e3) { failed.set(id, Date.now()); }
     const buf = await c.mediaManager.convertMediaObjectToBuffer(mo, 'image/jpeg');
-    cache.set(id, { at: Date.now(), buf });
+    // Some cameras answer with the same stored picture for a while. Remember when it last really changed,
+    // so the page can say how old the picture is instead of implying it is live.
+    const sig = crypto.createHash('md5').update(buf).digest('hex'), prev = cache.get(id);
+    cache.set(id, { at: Date.now(), buf, sig, changedAt: prev && prev.sig === sig ? prev.changedAt : Date.now() });
     return buf;
   })();
   inflight.set(id, p);
@@ -107,4 +118,4 @@ async function setSiren(id, on) {
   await (on ? d.turnOn() : d.turnOff());
 }
 
-module.exports = { connect, cameras, devices, snapshot, sirens, setSiren, status: () => ({ connected: !!client, error: lastError }) };
+module.exports = { setBusy, connect, cameras, devices, snapshot, sirens, setSiren, status: () => ({ connected: !!client, error: lastError }) };

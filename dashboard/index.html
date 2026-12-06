@@ -202,6 +202,13 @@ function dayLabel(t) {
   if (d.toDateString() === y.toDateString()) return 'Yesterday';
   return d.toLocaleDateString([], { weekday:'long', month:'short', day:'numeric' });
 }
+// How old the tile's picture is. A camera can keep sending the same stored picture; say so plainly.
+function picAge(d) {
+  if (!d.pictureAt || d.online === false) return '';
+  const s = Math.max(0, Math.round((Date.now() - d.pictureAt) / 1000));
+  if (s < 90) return ' · picture ' + (s < 5 ? 'just now' : s + 's ago');
+  return ' · <span style="color:#ffc46b">picture ' + (s < 3600 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h') + ' old</span>';
+}
 function ago(t) {
   const s = (Date.now() - t) / 1000;
   if (s < 60) return 'just now';
@@ -245,7 +252,7 @@ function tile(d) {
     <div class="ph">📷</div>${img}
     <div class="top">${badges(d)}</div>
     <div class="lbl"><div class="nm"><span class="dot ${d.online === false ? 'off' : ''}"></span>${esc(d.name)}</div>
-    <div class="sb">${d.lastEvent ? 'Last event ' + ago(d.lastEvent) : 'No events yet'}</div></div></div>`;
+    <div class="sb">${d.lastEvent ? 'Last event ' + ago(d.lastEvent) : 'No events yet'}${picAge(d)}</div></div></div>`;
 }
 
 const TAGS = { person:'👤 Person', vehicle:'🚗 Vehicle', animal:'🐾 Animal' };
