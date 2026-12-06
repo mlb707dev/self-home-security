@@ -61,7 +61,7 @@ async function devices() {
       model: s.info?.value?.model || null,
       doorbell: (s.interfaces?.value || []).includes('BinarySensor'),
       talk: (s.interfaces?.value || []).includes('Intercom'),
-      pictureAt: cache.get(id)?.changedAt || null,
+      pictureAt: (cache.get(id) || fromDisk(id))?.changedAt || null,
     }));
 }
 
@@ -74,13 +74,23 @@ const failed = new Map();   // id -> time of last failed picture
 // keyframe: whole and current.
 let busy = () => false, fromStream = async () => null;
 const setBusy = (f, g) => { busy = f; if (g) fromStream = g; };
+// The last good picture of each camera is also kept on disk, so a restart never leaves a tile
+// blank while a sleepy camera is slow to answer (it shows the saved picture, with its age).
+const SNAPDIR = path.join(os.homedir(), 'homecam', 'snaps');
+const diskFile = id => path.join(SNAPDIR, String(id).replace(/[^\w-]/g, '') + '.jpg');
+function fromDisk(id) {
+  try { const f = diskFile(id), buf = fs.readFileSync(f), t = fs.statSync(f).mtimeMs; const e = { at: 0, buf, sig: crypto.createHash('md5').update(buf).digest('hex'), changedAt: t }; cache.set(id, e); return e; }
+  catch { return null; }
+}
 const remember = (id, buf) => {
   const sig = crypto.createHash('md5').update(buf).digest('hex'), prev = cache.get(id);
-  cache.set(id, { at: Date.now(), buf, sig, changedAt: prev && prev.sig === sig ? prev.changedAt : Date.now() });
+  const changedAt = prev && prev.sig === sig ? prev.changedAt : Date.now();
+  cache.set(id, { at: Date.now(), buf, sig, changedAt });
+  if (!prev || prev.sig !== sig) { try { fs.mkdirSync(SNAPDIR, { recursive: true }); fs.writeFileSync(diskFile(id) + '.tmp', buf); fs.renameSync(diskFile(id) + '.tmp', diskFile(id)); } catch {} }
   return buf;
 };
 async function snapshot(id, fresh) {
-  const hit = cache.get(id);
+  const hit = cache.get(id) || fromDisk(id);
   if (busy(id)) {
     if (hit && Date.now() - hit.at < 5e3) return hit.buf;
     const f = await fromStream(id).catch(() => null);
