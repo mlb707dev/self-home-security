@@ -520,7 +520,8 @@ async function usersPost(what, data) {
 function renderPeople() {
   const U = S.users || { people:[], invites:[] };
   const row = p => `<div class="person"><div class="who"><b>${esc(p.name)}${p.you ? ' <span>(you)</span>' : ''}</b>
-      <span>${esc(p.email || (p.device || 'Device'))} · ${p.you ? 'owner' : p.lastSeen ? 'last on ' + since(p.lastSeen) : 'invited, not signed in yet'}</span></div>
+      <span>${esc(p.email || (p.device || 'Device'))} · ${p.you ? 'owner' : p.lastSeen ? 'last on ' + since(p.lastSeen) : p.invite === 'accepted' ? 'invite accepted, app not opened yet' : p.invite === 'pending' ? 'invite not accepted yet' : 'invited, not signed in yet'}</span>
+      ${!p.you && p.email && !p.lastSeen ? `<button class="chip" style="margin-top:6px" data-resend="${p.id}" data-name="${esc(p.name)}" data-email="${esc(p.email)}">📲 Send invite again</button>` : ''}</div>
       <span class="role ${p.role}">${p.role === 'admin' ? 'ADMIN' : 'VIEWER'}</span>
       ${p.you ? '' : `<button class="btn" style="font-size:12px;min-width:58px" data-role="${p.id}" data-to="${p.role === 'admin' ? 'viewer' : 'admin'}">${p.role === 'admin' ? 'Make viewer' : 'Make admin'}</button>
       <button class="btn" style="font-size:12px;min-width:64px;color:#ffb4b4" data-rm="${p.id}">Hold to remove</button>`}</div>`;
@@ -549,22 +550,38 @@ function renderPeople() {
     if (!r.ok) { $('invmsg').innerHTML = `<div class="warn">${esc(r.error || 'Could not add them.')}</div>`; return; }
     await loadUsers(); renderPeople();
     $('invmsg').innerHTML = r.invite && r.invite.sent
-      ? `<div class="note">✅ Tailscale emailed <b>${esc(email)}</b> an invite. Send them the welcome text too: it explains the Home Security app and adding it to their home screen.</div><button class="chip primary" id="wtext">Send welcome text</button>`
-      : `<div class="warn">${esc(email)} is on the list, but the invite email could not be sent automatically yet. They get access as soon as they are on your Tailscale network.</div><button class="chip primary" id="wtext">Send welcome text</button>`;
-    const wt = $('wtext');
-    if (wt) wt.onclick = async () => { const text = welcomeText(r.name || ''); if (navigator.share) { try { await navigator.share({ text }); } catch {} } else { try { await navigator.clipboard.writeText(text); wt.textContent = 'Copied'; } catch {} } };
+      ? `<div class="note">✅ Invite sent to <b>${esc(email)}</b>. Emails are easy to miss, so text it to them as well: the message has the invite link and the three steps.</div><button class="chip primary" id="wtext">📲 Text them the invite</button>`
+      : `<div class="warn">${esc(email)} is on the list, but the invite could not be sent automatically yet. They get access as soon as they are on your Tailscale network.</div><button class="chip primary" id="wtext">Send welcome text</button>`;
+    shareInvite($('wtext'), welcomeText(r.name || '', r.invite && r.invite.url, email));
   };
+  // Sending again makes a fresh invite (older ones stop working); a second tap shares it.
+  document.querySelectorAll('[data-resend]').forEach(b => b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Making a fresh invite…';
+    const r = await usersPost('resend', { id:b.dataset.resend });
+    b.disabled = false;
+    if (!r.invite || !r.invite.sent) { b.textContent = 'Could not send: try again'; return; }
+    b.textContent = '📲 Text the new invite'; b.classList.add('primary'); b.onclick = null;
+    shareInvite(b, welcomeText(b.dataset.name, r.invite.url, b.dataset.email));
+  });
   document.querySelectorAll('[data-rm]').forEach(b => holdButton(b, 800, async () => { await usersPost('remove', { id:b.dataset.rm }); await loadUsers(); renderPeople(); }));
   document.querySelectorAll('[data-role]').forEach(b => b.onclick = async () => { await usersPost('role', { id:b.dataset.role, role:b.dataset.to }); await loadUsers(); renderPeople(); });
 }
 
 const appUrl = () => (S.users && S.users.address) || location.origin;
-function welcomeText(name) {
+function welcomeText(name, link, email) {
   return `Hi${name ? ' ' + name : ''}! You're invited to the Home Security app for our cameras.\n\n` +
-    `1. Accept the Tailscale invite email and install the free Tailscale app (sign in with your Google, Apple or Microsoft account).\n` +
+    (link ? `1. Open this invite and accept it: ${link}\n   Install the free Tailscale app when asked and sign in${email ? ' with ' + email : ' with your Google, Apple or Microsoft account'}.\n`
+      : `1. Accept the Tailscale invite email and install the free Tailscale app (sign in with your Google, Apple or Microsoft account).\n`) +
     `2. With Tailscale on, open this in Safari: ${appUrl()}\n` +
     `3. Tap the Share button, then "Add to Home Screen". That icon is the Home Security app.\n\n` +
     `No password needed: it knows you by your Tailscale sign-in.`;
+}
+function shareInvite(btn, text) {
+  if (!btn) return;
+  btn.onclick = async () => {
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(text); btn.textContent = '✓ Copied: paste it into a text'; } catch {}
+  };
 }
 function maybeWelcome() {
   if (S.welcomeShown || localStorage.getItem('welcomed') || window.navigator.standalone || matchMedia('(display-mode: standalone)').matches) return;

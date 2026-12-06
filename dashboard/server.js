@@ -114,15 +114,34 @@ async function identify(req) {
   return { id: p.id, name: p.name, role: p.role, email: p.email };
 }
 const TS_TOKEN_FILE = path.join(HOME, 'homecam', '.tailscale-api');
-async function tsInvite(email) {
-  let token; try { token = fs.readFileSync(TS_TOKEN_FILE, 'utf8').trim(); } catch { return { sent: false, why: 'no-token' }; }
+// Invites to this computer on the private network. Tailscale emails the invite, and its link is
+// also handed back so an admin can text it (emails get missed). Each person has one live invite:
+// sending again, or removing the person, cancels their older ones.
+async function tsApi(method, p, body) {
+  let token; try { token = fs.readFileSync(TS_TOKEN_FILE, 'utf8').trim(); } catch { throw new Error('no-token'); }
   if (!selfNode) await tsSelf();
+  const r = await fetch('https://api.tailscale.com/api/v2' + p.replace(':device', encodeURIComponent(selfNode)), {
+    method, headers: { authorization: 'Bearer ' + token, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) throw new Error('tailscale said ' + r.status);
+  return r.status === 204 ? null : r.json().catch(() => null);
+}
+let tsInvCache = { at: 0, list: [] };
+async function tsInvites(fresh) {
+  if (!fresh && Date.now() - tsInvCache.at < 30e3) return tsInvCache.list;
+  try { const l = await tsApi('GET', '/device/:device/device-invites'); tsInvCache = { at: Date.now(), list: Array.isArray(l) ? l : [] }; } catch {}
+  return tsInvCache.list;
+}
+async function tsRevoke(email) {
+  for (const i of await tsInvites(true)) if (!i.accepted && String(i.email || '').toLowerCase() === email) { try { await tsApi('DELETE', '/device-invites/' + encodeURIComponent(i.id)); } catch {} }
+  tsInvCache.at = 0;
+}
+async function tsInvite(email) {
   try {
-    const r = await fetch(`https://api.tailscale.com/api/v2/device/${encodeURIComponent(selfNode)}/device-invites`, {
-      method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-      body: JSON.stringify([{ email, multiUse: false, allowExitNode: false }]) });
-    if (!r.ok) return { sent: false, why: 'tailscale said ' + r.status };
-    return { sent: true };
+    await tsRevoke(email);
+    const l = await tsApi('POST', '/device/:device/device-invites', [{ email, multiUse: false, allowExitNode: false }]);
+    tsInvCache.at = 0;
+    const inv = Array.isArray(l) ? l[0] : l;
+    return { sent: true, url: inv && /^https:\/\/login\.tailscale\.com\//.test(inv.inviteUrl || '') ? inv.inviteUrl : null };
   } catch (e) { return { sent: false, why: String(e.message || e) }; }
 }
 const selfAddress = () => selfDNS ? `https://${selfDNS}` : selfIP ? `http://${selfIP}:${PORT}` : null;
@@ -395,7 +414,10 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/users' && req.method === 'GET') {
       const u = readUsers();
       let tokenSet = false; try { tokenSet = fs.statSync(TS_TOKEN_FILE).size > 10; } catch {}
-      return json(res, 200, { people: u.people.map(({ sess, ...p }) => p), invites: u.invites.map(({ hash, ...i }) => i), owner: ownerLogin, inviteEmails: tokenSet, address: selfAddress() });
+      // where each emailed person is: invite waiting, invite accepted (app not opened yet), or in
+      const inv = tokenSet ? await tsInvites() : [];
+      const state = e => { const l = inv.filter(i => String(i.email || '').toLowerCase() === e); return !l.length ? null : l.some(i => i.accepted) ? 'accepted' : 'pending'; };
+      return json(res, 200, { people: u.people.map(({ sess, ...p }) => ({ ...p, invite: p.email ? state(p.email) : null })), invites: u.invites.map(({ hash, ...i }) => i), owner: ownerLogin, inviteEmails: tokenSet, address: selfAddress() });
     }
     if (req.method !== 'POST' || !(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 400, { error: 'bad request' });
     return body(req, 1000, async j => {
@@ -429,6 +451,7 @@ http.createServer(async (req, res) => {
       }
       const p = u.people.find(x => x.id === j.id);
       if (url.pathname === '/api/users/remove') {
+        if (p && p.email) await tsRevoke(p.email);   // an unused invite stops working too
         if (p) u.people = u.people.filter(x => x !== p); else u.invites = u.invites.filter(i => !(i.name === j.name && i.expires === j.expires));
         writeUsers(u);
         console.log(new Date().toISOString(), 'removed', p ? p.name : 'invite', 'by', me.name);
