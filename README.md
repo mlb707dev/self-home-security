@@ -6,6 +6,22 @@
 
 **Turn a spare laptop into a free, private home security system and drop the cloud camera subscription.**
 
+## What you gain
+
+When the subscription lapses you lose nothing that matters, and you gain a system that is faster, sharper and yours.
+
+| | Typical cloud plan | This project |
+|---|---|---|
+| **Alerts** | Every motion, or nothing, so many people end up snoozing them | People and doorbell presses only, shaped by zones, sensitivity, quiet hours and each phone's own preferences |
+| **Speed** | Smart alerts usually wait for the cloud to analyse the clip | People are flagged from the live picture within seconds |
+| **Every alert** | Opens the app | Opens the exact recording behind it, with a 30-day alert history |
+| **Search** | Scroll and filter | Plain-language search, on the device: *"people last 24 hrs"*, *"cars in driveway today"* |
+| **Neighborhood** | A feed to read | Break-ins, theft, suspicious activity and danger nearby alert at any hour; lost-pet and everyday posts stay quiet |
+| **Related cameras** | Set in the maker's app | Any camera can bring others into the recording, and the timeline groups them as one incident |
+| **History** | Weeks to months, in someone else's cloud | Years on your own drive, plus an encrypted offsite copy |
+| **Privacy** | Clips analysed in the maker's cloud | Detection at home; backups encrypted before they leave |
+| **Cost** | A yearly fee, per home or per camera | **$0** |
+
 Many camera plans charge a yearly fee, often more per camera or per home than people expect, just to record clips and run "smart" alerts. This project does the same job at home, on hardware you already own, with open-source software:
 
 - 📺 **Live view, motion alerts and doorbell alerts**, through [Scrypted](https://github.com/koush/scrypted), an open-source camera hub (similar tools: Home Assistant, Frigate)
@@ -17,7 +33,7 @@ Many camera plans charge a yearly fee, often more per camera or per home than pe
 - ☁️ **Encrypted offsite backup** of every clip, sent first, to Cloudflare R2 or any similar S3-compatible storage (Backblaze B2, Amazon S3, Wasabi), for a few dollars a year
 - 🔒 **No port forwarding, no cloud AI, no subscription**
 
-> **Status:** core platform running ✅ · recorder, detection rules, dashboard and backup in progress ⏳. See the [roadmap](docs/roadmap.md).
+> **Status:** beta, in daily use ✅ · recording, detection, alerts, dashboard and backup all running. Next steps are on the [roadmap](docs/roadmap.md).
 
 ## What you need
 
