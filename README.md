@@ -10,6 +10,8 @@ Many camera plans charge a yearly fee, often more per camera or per home than pe
 
 - 📺 **Live view, motion alerts and doorbell alerts**, through [Scrypted](https://github.com/koush/scrypted), an open-source camera hub (similar tools: Home Assistant, Frigate)
 - 🧠 **Smart detection on the device**: person, package, vehicle and animal (OpenVINO on Intel, CoreML on Apple Silicon, or a similar local detector)
+- 🔔 **Alerts with judgment**: people and doorbell presses within seconds, shaped by each camera's zones and sensitivity and by each phone's own preferences, quiet hours and pause. Every alert opens the recording behind it, and a 30-day alert history keeps the record
+- 🏘️ **Neighborhood awareness**: local reports of break-ins, theft, suspicious activity and other danger come through at any hour; lost-pet notices and everyday posts stay in the feed, unannounced
 - 🎬 **Motion-triggered recording** with ffmpeg, so there's no paid NVR add-on
 - 💾 **Years of local history** on any USB drive
 - ☁️ **Encrypted offsite backup** of every clip, sent first, to Cloudflare R2 or any similar S3-compatible storage (Backblaze B2, Amazon S3, Wasabi), for a few dollars a year
