@@ -128,7 +128,7 @@ async function open(connect, id) {
     '-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-ar', '48000',
     '-f', 'mp4', '-movflags', 'empty_moov+default_base_moof+frag_keyframe', '-frag_duration', '200000', '-flush_packets', '1', 'pipe:1'];
   const proc = spawn(ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-  const s = { proc, init: null, gop: [], viewers: new Set(), until: Date.now() + LINGER, started: Date.now(), err: '' };
+  const s = { proc, ffmpeg, init: null, gop: [], viewers: new Set(), until: Date.now() + LINGER, started: Date.now(), err: '' };
   proc.stderr.on('data', d => { s.err = (s.err + d).slice(-300); });
   // viewers receive whole boxes only (the header, then complete fragments), never a partial one
   s.emit = b => { for (const v of s.viewers) v.write(b); };
@@ -169,9 +169,22 @@ async function pipe(connect, id, res, onEnd) {
   if (res.socket) res.socket.once('end', leave);
 }
 
+// A still picture from a running stream: decoded from the last keyframe, so it is whole and current.
+function frame(id) {
+  const s = pool.get(id);
+  if (!s || !s.init || !s.gop.length) return Promise.resolve(null);
+  return new Promise(resolve => {
+    const p = spawn(s.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'mp4', '-i', 'pipe:0', '-frames:v', '1', '-q:v', '4', '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const out = []; p.stdout.on('data', d => out.push(d));
+    const t = setTimeout(() => p.kill('SIGKILL'), 5000);
+    p.on('exit', () => { clearTimeout(t); const b = Buffer.concat(out); resolve(b.length > 2000 ? b : null); });
+    p.stdin.on('error', () => {});
+    p.stdin.end(Buffer.concat([s.init, ...s.gop]));
+  });
+}
 // Cameras whose video is flowing right now (or stopped in the last few seconds).
 const lastRun = new Map();
 setInterval(() => { for (const id of [...pool.keys(), ...sessions.keys()]) lastRun.set(id, Date.now()); }, 1000);
 const streaming = id => pool.has(id) || sessions.has(id) || Date.now() - (lastRun.get(id) || 0) < 10e3;
 
-module.exports = { file, pipe, warm, stop, streaming, active: () => [...sessions.keys()], warmed: () => [...pool.keys()] };
+module.exports = { file, pipe, warm, stop, streaming, frame, active: () => [...sessions.keys()], warmed: () => [...pool.keys()] };

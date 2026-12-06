@@ -150,7 +150,7 @@ const around = require('./around');
 const push = require('./push');
 let labeler = null, livestream = null, talk = null;
 if (live) { try { livestream = require('./livestream'); talk = require('./talk'); } catch {} }
-if (live && live.setBusy) live.setBusy(id => (livestream && livestream.streaming(id)) || recorder.recording().includes(id));
+if (live && live.setBusy) live.setBusy(id => (livestream && livestream.streaming(id)) || recorder.recording().includes(id), id => livestream ? livestream.frame(id) : null);
 if (live && process.env.HOMECAM_LABELS !== '0') { try { labeler = require('./labeler'); if (process.env.HOMECAM_LABELS !== 'readonly') labeler.start(live.connect); } catch (e) { console.log('labeler off:', e.message); } }
 const archive = require('./archive');
 const recorder = require('./recorder');

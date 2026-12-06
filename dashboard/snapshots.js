@@ -70,11 +70,23 @@ const failed = new Map();   // id -> time of last failed picture
 // While a camera's video is streaming (live view, a recording), a still picture taken from it
 // can come back half-drawn: grey smears where the frame wasn't complete. The last good picture
 // stays up instead, and a new one is taken once the stream has ended.
-let busy = () => false;
-const setBusy = f => { busy = f; };
+// The picture then comes from this computer's own copy of the stream, decoded from its last
+// keyframe: whole and current.
+let busy = () => false, fromStream = async () => null;
+const setBusy = (f, g) => { busy = f; if (g) fromStream = g; };
+const remember = (id, buf) => {
+  const sig = crypto.createHash('md5').update(buf).digest('hex'), prev = cache.get(id);
+  cache.set(id, { at: Date.now(), buf, sig, changedAt: prev && prev.sig === sig ? prev.changedAt : Date.now() });
+  return buf;
+};
 async function snapshot(id, fresh) {
   const hit = cache.get(id);
-  if (hit && busy(id)) return hit.buf;
+  if (busy(id)) {
+    if (hit && Date.now() - hit.at < 5e3) return hit.buf;
+    const f = await fromStream(id).catch(() => null);
+    if (f) return remember(id, f);
+    if (hit) return hit.buf;
+  }
   if (hit && Date.now() - hit.at < (fresh ? 10e3 : ttlFor(id))) return hit.buf;
   if (inflight.has(id)) return inflight.get(id);
   // A camera that just failed (flat battery, offline) is left alone for 10 minutes: otherwise
@@ -93,9 +105,7 @@ async function snapshot(id, fresh) {
     const buf = await c.mediaManager.convertMediaObjectToBuffer(mo, 'image/jpeg');
     // Some cameras answer with the same stored picture for a while. Remember when it last really changed,
     // so the page can say how old the picture is instead of implying it is live.
-    const sig = crypto.createHash('md5').update(buf).digest('hex'), prev = cache.get(id);
-    cache.set(id, { at: Date.now(), buf, sig, changedAt: prev && prev.sig === sig ? prev.changedAt : Date.now() });
-    return buf;
+    return remember(id, buf);
   })();
   inflight.set(id, p);
   try { const b = await p; if (Date.now() - (failed.get(id) || 0) > 15e3) failed.delete(id); return b; }
