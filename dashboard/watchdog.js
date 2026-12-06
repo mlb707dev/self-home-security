@@ -49,15 +49,18 @@ async function notify(title, body, urgent) {
   } catch (e) { log('notify failed ' + e.message); return false; }
 }
 // A problem is reported once when it starts and once when it clears.
-async function problem(key, on, title, body, urgent, okTitle) {
+async function problem(key, on, title, body, urgent, okTitle, okBody) {
   const was = st.open[key];
   if (on && !was) { if (await notify(title, body, urgent)) st.open[key] = Date.now(); }
-  else if (!on && was) { delete st.open[key]; await notify(okTitle || '✅ Back to normal', title.replace(/^\S+\s/, '') + ' is resolved.', urgent); }
+  else if (!on && was) { delete st.open[key]; await notify(okTitle || '✅ Back to normal', okBody || title.replace(/^\S+\s/, '') + ' is resolved.', urgent); }
 }
 
 (async () => {
   // 1. the dashboard
-  const dash = await get(`http://127.0.0.1:${PORT}/health/detail`);
+  // every 5 minutes the check also asks wired cameras for a picture (see /health/detail)
+  const probe = Date.now() - (st.probeAt || 0) > 5 * 60e3;
+  const dash = await get(`http://127.0.0.1:${PORT}/health/detail${probe ? '?probe=1' : ''}`);
+  if (probe && dash) st.probeAt = Date.now();
   st.fails.dash = dash && dash.status === 200 ? 0 : (st.fails.dash || 0) + 1;
   if (st.fails.dash === 3) kick('app.homecam.dashboard');
   await problem('dash', st.fails.dash >= 3, '🛠️ Home security app is not responding', 'It was restarted automatically. Cameras keep recording through the camera hub.', true);
@@ -76,7 +79,12 @@ async function problem(key, on, title, body, urgent, okTitle) {
     for (const d of h.cameras || []) {
       st.offSince = st.offSince || {};
       if (d.online === false) st.offSince[d.name] = st.offSince[d.name] || now; else delete st.offSince[d.name];
-      await problem('off|' + d.name, d.online === false && now - st.offSince[d.name] > 10 * 60e3, `📷 ${d.name} is offline`, 'It has not been reachable for 10 minutes. Check its power or Wi-Fi.', true);
+      // Down: offline for 10 minutes, a dead battery (the camera service can still call a flat
+      // camera "online"), or a wired camera that has not answered for 15 minutes.
+      const why = d.online === false && now - st.offSince[d.name] > 10 * 60e3 ? 'It has been unreachable for 10 minutes. Check its power and Wi-Fi.'
+        : d.battery != null && d.battery <= 1 ? 'Its battery is flat, so it is not recording. Charge it or swap the battery.'
+        : d.battery == null && d.failingSince && now - d.failingSince > 15 * 60e3 ? 'It has not answered for 15 minutes. Check its power and Wi-Fi.' : null;
+      await problem('off|' + d.name, !!why, `📷 ${d.name} is down`, why, true, `📷 ${d.name} is back up`, 'It is answering again and recording as usual.');
       if (d.battery != null) await problem('batt|' + d.name, d.battery <= 20, `🔋 ${d.name} battery at ${d.battery}%`, d.battery <= 5 ? 'It will stop recording soon. Charge it today.' : 'Charge it in the next few days.', false, '🔋 Charged');
     }
     if (h.drive && h.drive.configured) {

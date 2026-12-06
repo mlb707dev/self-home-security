@@ -331,7 +331,14 @@ http.createServer(async (req, res) => {
   if (url.pathname === '/health/detail') {
     const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
     if (!['127.0.0.1', '::1'].includes(ip) || req.headers['x-forwarded-for'] || req.headers['tailscale-user-login']) { res.writeHead(404); return res.end(); }
-    let cameras = []; try { cameras = live ? (await live.devices()).map(d => ({ name: d.name, online: d.online, battery: d.battery })) : []; } catch {}
+    // ?probe=1 (the watchdog, every few minutes): wired cameras are asked for a picture, so one
+    // that has stopped answering is noticed even when nobody has the app open. Battery cameras
+    // are not woken for this; they are judged by their battery and online state.
+    let cameras = []; try {
+      const devs = live ? await live.devices() : [];
+      if (url.searchParams.get('probe') === '1') await Promise.race([Promise.all(devs.filter(d => d.battery == null).map(d => live.snapshot(d.id).catch(() => null))), new Promise(r => setTimeout(r, 5000))]);
+      cameras = (url.searchParams.get('probe') === '1' ? await live.devices() : devs).map(d => ({ name: d.name, online: d.online, battery: d.battery, failingSince: d.failingSince }));
+    } catch {}
     let diskFreeGB = null; try { const s = fs.statfsSync(HOME); diskFreeGB = +(s.bavail * s.bsize / 1e9).toFixed(1); } catch {}
     const evs = merged().events;
     return json(res, 200, { ok: true, contact: pushContact() || null, cameras, drive: archive.status(), cloud: cloud.status(),

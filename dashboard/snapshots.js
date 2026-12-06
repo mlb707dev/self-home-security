@@ -62,10 +62,12 @@ async function devices() {
       doorbell: (s.interfaces?.value || []).includes('BinarySensor'),
       talk: (s.interfaces?.value || []).includes('Intercom'),
       pictureAt: (cache.get(id) || fromDisk(id))?.changedAt || null,
+      failingSince: trouble.get(id) || null,
     }));
 }
 
 const failed = new Map();   // id -> time of last failed picture
+const trouble = new Map();  // id -> when the camera stopped answering (cleared by its next good picture)
 // fresh: someone pulled down to refresh, so a picture older than 10 seconds is retaken.
 // While a camera's video is streaming (live view, a recording), a still picture taken from it
 // can come back half-drawn: grey smears where the frame wasn't complete. The last good picture
@@ -120,8 +122,8 @@ async function snapshot(id, fresh) {
     return remember(id, buf);
   })();
   inflight.set(id, p);
-  try { const b = await p; if (Date.now() - (failed.get(id) || 0) > 15e3) failed.delete(id); return b; }
-  catch (e) { failed.set(id, Date.now()); if (hit) return hit.buf; throw e; }
+  try { const b = await p; if (Date.now() - (failed.get(id) || 0) > 15e3) { failed.delete(id); trouble.delete(id); } return b; }
+  catch (e) { failed.set(id, Date.now()); if (!trouble.has(id)) trouble.set(id, Date.now()); if (hit) return hit.buf; throw e; }
   finally { inflight.delete(id); }
 }
 
