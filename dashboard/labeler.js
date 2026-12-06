@@ -83,7 +83,10 @@ function trimCache() {
 
 // What the server needs to answer a (range) request for clip `id`.
 // Returns { file, size, ready(end) } where ready resolves when bytes up to `end` exist.
+let archive = null; try { archive = require('./archive'); } catch {}
 async function stream(id) {
+  const old = !fs.existsSync(cached(id)) && archive && archive.find(id);
+  if (old) { const size = fs.statSync(old).size; return { file: old, size, ready: async () => true }; }
   if (fs.existsSync(cached(id))) { const size = fs.statSync(cached(id)).size; return { file: cached(id), size, ready: async () => true }; }
   const st = download(id) || downloads.get(id);
   if (!st) return null;
@@ -257,6 +260,6 @@ function relabel(r, opt) {
 }
 
 module.exports = {
-  start, stream, relabel, clips: () => store, thumbPath: id => path.join(THUMBS, id + '.jpg'),
+  start, stream, relabel, clips: () => store, cachedPath: cached, thumbPath: id => path.join(THUMBS, id + '.jpg'),
   status: () => ({ lastRun, lastError, clips: Object.keys(store).length, labelQueue: labelQueue.length, cached: fs.readdirSync(CACHE).length, hot: [...hot.entries()].filter(([, t]) => t > Date.now()).map(([n]) => n) }),
 };

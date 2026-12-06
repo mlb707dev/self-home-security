@@ -1,13 +1,32 @@
-# 4. Offsite backup on Cloudflare R2
+# 4. Backups: local drive and offsite
 
 Two layers:
 
 | Layer | What | How long |
 |---|---|---|
-| Local 2 TB USB-C SSD | every motion clip | years; oldest roll off when full |
+| Local USB drive (any size; 2 TB is plenty) | every clip, with its thumbnail and labels, plus a nightly copy of settings | years; oldest days roll off when the drive is nearly full |
 | Cloudflare R2 | only important events: person, package, doorbell press, vehicle | 12 months |
 
-Until the SSD arrives, clips go to the Mac's internal disk.
+Without a drive, only the newest clips are kept on the Mac's internal disk.
+
+## Local drive setup (✅ built in)
+
+1. Plug the drive into the camera Mac. In Disk Utility, erase it as **APFS** (this deletes what is on it) and give it a simple name, e.g. `Camera Backup`.
+2. On the camera Mac, create the archive folder and its marker file, then tell the dashboard where it is:
+   ```bash
+   mkdir -p "/Volumes/Camera Backup/homecam"
+   touch "/Volumes/Camera Backup/homecam/.homecam-archive" "/Volumes/Camera Backup/.metadata_never_index"
+   echo '{"path":"/Volumes/Camera Backup/homecam"}' > ~/homecam/archive.json
+   ```
+3. Within 5 minutes clips start copying. **Customize** shows "💾 Recording drive" with the clip count and free space.
+
+What lands on the drive:
+
+- `clips/YYYY/MM/DD/<camera> HH-MM-SS <id>.mp4` (and `.jpg` thumbnail): every downloaded recording, readable on any Mac.
+- `index.log`: one line per clip with camera, time and labels (person, vehicle, animal).
+- `settings/<date>/`: a nightly copy of cameras, camera settings, local-alert setup, branding and the clip list. The last 14 nights are kept. Passwords, sign-in keys and the camera service's database are **never** copied to the drive.
+
+Safety: if the drive is unplugged, nothing is written (the marker file is missing), so the internal disk never fills up by accident. Clips that have left the Mac's short cache play straight from the drive. When less than 8% of the drive is free, the oldest days are deleted first.
 
 ## Why R2
 

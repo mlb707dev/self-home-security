@@ -11,7 +11,7 @@ Many camera plans charge a yearly fee, often more per camera or per home than pe
 - 📺 **Live view, motion alerts and doorbell alerts**, through [Scrypted](https://github.com/koush/scrypted)
 - 🧠 **Smart detection on the device**: person, package, vehicle and animal (OpenVINO on Intel, CoreML on Apple Silicon)
 - 🎬 **Motion-triggered recording** with ffmpeg, so there's no paid NVR add-on
-- 💾 **Years of local history** on a cheap USB-C SSD
+- 💾 **Years of local history** on any USB drive
 - ☁️ **Encrypted offsite backup** of the events that matter, on Cloudflare R2, for a few dollars a year
 - 🔒 **No port forwarding, no cloud AI, no subscription**
 
@@ -22,7 +22,7 @@ Many camera plans charge a yearly fee, often more per camera or per home than pe
 - **Any spare laptop or desktop** that runs Node 22: Mac, Linux or Windows. These guides use macOS.
   *Built and tested on an older dual-core laptop with 8 GB of memory, wiped clean and dedicated to this one job. If that runs it comfortably, almost anything newer will.*
 - **Cameras Scrypted can work with**: popular brands such as Ring, Arlo, Eufy, Google Nest, Wyze, Reolink, Blink and Amcrest, plus any ONVIF/RTSP or HomeKit camera. Support differs by brand and model, so check yours first (see [Check your cameras](#check-your-cameras)).
-- **Optional:** a 2 TB USB-C portable SSD for long-term clips, and a free Cloudflare account for offsite backup.
+- **Optional:** a USB drive (2 TB is plenty) for years of clips, and a free Cloudflare account for offsite backup.
 
 ## Why run it at home instead of in the cloud?
 

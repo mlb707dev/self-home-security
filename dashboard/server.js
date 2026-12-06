@@ -151,6 +151,9 @@ const push = require('./push');
 let labeler = null, livestream = null, talk = null;
 if (live) { try { livestream = require('./livestream'); talk = require('./talk'); } catch {} }
 if (live && process.env.HOMECAM_LABELS !== '0') { try { labeler = require('./labeler'); if (process.env.HOMECAM_LABELS !== 'readonly') labeler.start(live.connect); } catch (e) { console.log('labeler off:', e.message); } }
+const archive = require('./archive');
+// Copy downloaded clips to the external drive (if plugged in and set up) every 5 minutes.
+if (labeler) { const sweep = () => archive.sweep(labeler.clips(), labeler.cachedPath, labeler.thumbPath).catch(() => {}); setTimeout(sweep, 60e3); setInterval(sweep, 5 * 60e3); }
 
 // Merge the live alert log with labelled camera clips: alerts get labels and a thumbnail,
 // and clips with no alert (snoozed camera, missed push, linked recording) still appear.
@@ -330,7 +333,7 @@ http.createServer(async (req, res) => {
   if (url.pathname === '/api/me') {
     // admins also see which version is running (written by the auto-deploy job)
     if (admin) { try { const d = JSON.parse(fs.readFileSync(path.join(HOME, 'homecam', 'autodeploy.json'), 'utf8'));
-      return json(res, 200, { ...me, version: { sha: (d.deployed || '').slice(0, 7), at: d.deployedAt || null, checked: d.checked || null, problem: d.lastError || null } }); } catch {} }
+      return json(res, 200, { ...me, version: { sha: (d.deployed || '').slice(0, 7), at: d.deployedAt || null, checked: d.checked || null, problem: d.lastError || null }, drive: archive.status() }); } catch {} }
     return json(res, 200, me);
   }
   if (url.pathname.startsWith('/api/users')) {
@@ -447,7 +450,7 @@ http.createServer(async (req, res) => {
       return json(res, 400, { error: 'bad request' });
     });
   }
-  if (url.pathname === '/api/labeler') return json(res, 200, labeler ? labeler.status() : { off: true });
+  if (url.pathname === '/api/labeler') return json(res, 200, labeler ? { ...labeler.status(), archive: archive.status() } : { off: true, archive: archive.status() });
   if (url.pathname === '/api/events') {
     const { events, cameras } = merged();
     const limit = Math.min(+(url.searchParams.get('limit') || 500), 5000);

@@ -447,7 +447,8 @@ function renderCustomize() {
     <div class="opt"><span>Show recent activity on home</span><button class="switch ${P.showActivity ? 'on' : ''}" id="actsw"></button></div>
     <div style="margin-top:14px"><button class="chip" id="reset">Reset to default</button></div>
     <div class="note">Changes save on the home computer, so every paired phone and laptop sees the same layout.</div>
-    ${S.me && S.me.version ? `<div class="note" style="margin-top:14px">Version ${esc(S.me.version.sha || 'local')}${S.me.version.at ? ' · updated ' + dayLabel(S.me.version.at) + ' ' + fmtTime(S.me.version.at) : ''}${S.me.version.problem ? '<br>⚠ Last update not applied: ' + esc(S.me.version.problem) : ''}</div>` : ''}`;
+    ${S.me && S.me.version ? `<div class="note" style="margin-top:14px">Version ${esc(S.me.version.sha || 'local')}${S.me.version.at ? ' · updated ' + dayLabel(S.me.version.at) + ' ' + fmtTime(S.me.version.at) : ''}${S.me.version.problem ? '<br>⚠ Last update not applied: ' + esc(S.me.version.problem) : ''}</div>` : ''}
+    ${S.me && S.me.drive && S.me.drive.configured ? `<div class="note">${S.me.drive.connected ? `💾 Recording drive: ${S.me.drive.clips} clips kept · ${S.me.drive.freeGB} of ${S.me.drive.sizeGB} GB free${S.me.drive.lastError ? '<br>⚠ ' + esc(S.me.drive.lastError) : ''}` : '💾 Recording drive not connected: clips are kept on this computer only until it is plugged back in.'}</div>` : ''}`;
   const list = $('dlist');
   let drag = null;
   list.querySelectorAll('.handle').forEach(h => {

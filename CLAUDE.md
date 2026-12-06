@@ -36,6 +36,7 @@ was not verified and ask the owner to check on their phone after the update land
 - `dashboard/talk.js` – two-way audio through the camera speaker
 - `dashboard/camsettings.js` – per-camera zones, sensitivity, what shows in the timeline, recording length
 - `dashboard/around.js` – "Around you": weather alerts, local safety news and added RSS feeds (location only in `~/homecam/around.json`)
+- `dashboard/archive.js` – copies every clip and nightly settings to an external drive (path only in `~/homecam/archive.json`)
 - `dashboard/push.js` – lock-screen notifications (Web Push, encrypted per device; keys and subscriptions only in `~/homecam/`)
 - `dashboard/sw.js` – service worker that shows those notifications and opens the right screen
 - `scripts/`, `launchd/` – install scripts and background jobs for the home computer
