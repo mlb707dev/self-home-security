@@ -1270,7 +1270,18 @@ async function playDirect(v, id, msg, onDrop) {
   const reader = res.body.getReader();
   let sb = null, queue = [], head = new Uint8Array(0), lastData = Date.now(), lastT = -1, stuckSince = 0, dropped = false;
   const drop = why => { if (dropped || ctl.signal.aborted) return; dropped = true; if (onDrop) onDrop(why); };
-  const feed = () => { if (sb && !sb.updating && queue.length && ms.readyState === 'open') { try { sb.appendBuffer(queue.shift()); } catch (e) { queue = []; } } };
+  // Every piece of video must reach the player in order: a piece that went missing leaves the
+  // following frames with nothing to build on, and the phone paints the gaps grey. If the phone
+  // has no room, older video is cleared and the same piece goes in again; if it still refuses,
+  // the stream reconnects and starts from a whole frame.
+  const feed = () => {
+    if (!sb || sb.updating || !queue.length || ms.readyState !== 'open') return;
+    try { sb.appendBuffer(queue[0]); queue.shift(); }
+    catch (e) {
+      if (e.name === 'QuotaExceededError' && v.buffered.length && v.currentTime - v.buffered.start(0) > 2) { try { sb.remove(0, v.currentTime - 2); } catch { queue = []; drop('full'); } }
+      else { queue = []; drop('append'); }
+    }
+  };
   const kick = () => { if (v.paused) v.play().catch(() => {}); };
   // Watchdog: stay at the live edge, keep it playing, and reconnect if it freezes.
   const chase = setInterval(() => {
@@ -1357,16 +1368,17 @@ const warmedAt = new Map();
 function warmLive(nameOrId) {
   const d = (S.devices || []).find(x => x.name === nameOrId || x.id === nameOrId);
   if (!d || !d.id || d.online === false || (d.battery != null && d.battery < 30)) return;
-  if (Date.now() - (warmedAt.get(d.id) || 0) < 10e3) return;
+  if (Date.now() - (warmedAt.get(d.id) || 0) < 8e3) return;
   warmedAt.set(d.id, Date.now());
   fetch('/api/live/warm/' + encodeURIComponent(d.id), { method:'POST', keepalive:true }).catch(() => {});
 }
 async function startLive(id) {
   const hero = document.querySelector('.hero'); if (!hero) return;
+  const still = hero.querySelector('img') && hero.querySelector('img').src;   // stays up until live video arrives
   if (S.liveOn === id && $('livevid')) return;
   stopLiveStream();
   S.liveOn = id; S.liveOff = null;
-  hero.innerHTML = `<video id="livevid" playsinline autoplay muted style="width:100%;height:100%;object-fit:contain;background:#000"></video>
+  hero.innerHTML = `<video id="livevid" playsinline autoplay muted${still ? ` poster="${esc(still)}"` : ''} style="width:100%;height:100%;object-fit:contain;background:#000"></video>
     <div class="livebadge" id="livebadge" hidden>● LIVE NOW</div>
     <div class="stamp" id="livemsg">Connecting…</div>`;
   v0Badge();
@@ -1488,6 +1500,9 @@ function wire() {
 }
 
 async function load() {
+  // On a wired camera's page, keep its stream ready so Go live starts at once (battery cameras
+  // are only woken by a finger on their tile, to spare the battery).
+  if (route() && !S.liveOn && !document.hidden) { const d = (S.devices || []).find(x => x.name === route()); if (d && d.battery == null) warmLive(d.id); }
   try {
     const r = await fetch('/api/events?limit=5000', { cache:'no-store' });
     if (r.status === 401) { location.reload(); return; }
