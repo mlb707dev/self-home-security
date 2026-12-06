@@ -108,6 +108,8 @@ function keyFragment(frag) {
   return false;
 }
 
+const noSound = new Map();   // camera id -> until when to skip audio
+const silent = id => Date.now() < (noSound.get(id) || 0);
 async function open(connect, id) {
   const c = await connect();
   const dev = c.systemManager.getDeviceById(id);
@@ -122,10 +124,10 @@ async function open(connect, id) {
     '-threads', '1', '-ec', 'guess_mvs+deblock+favor_inter', '-discard_damaged_percentage', '2', ...(input.inputArguments || []),
     // Re-encode to clean 720p with the Mac's hardware encoder: cameras on lossy links send
     // damaged frames that phone hardware decoders refuse; this also loads faster on mobile data.
-    '-map', '0:v:0', '-map', '0:a:0?',
+    '-map', '0:v:0', ...(silent(id) ? [] : ['-map', '0:a:0?']),
     '-vf', 'scale=1280:-2', '-c:v', process.env.HOMECAM_LIVE_ENCODER || 'h264_videotoolbox', '-realtime', '1', '-b:v', '2000k', '-maxrate', '2500k',
     '-g', '40', '-bf', '0', '-profile:v', 'main',
-    '-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-ar', '48000',
+    ...(silent(id) ? ['-an'] : ['-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-ar', '48000']),
     '-f', 'mp4', '-movflags', 'empty_moov+default_base_moof+frag_keyframe', '-frag_duration', '200000', '-flush_packets', '1', 'pipe:1'];
   const proc = spawn(ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] });
   const s = { proc, ffmpeg, init: null, gop: [], viewers: new Set(), until: Date.now() + LINGER, started: Date.now(), err: '' };
@@ -135,7 +137,12 @@ async function open(connect, id) {
   const read = boxReader(s);
   proc.stdout.on('data', read);
   proc.stdout.on('error', () => {});
-  proc.on('exit', () => { if (pool.get(id) === s) pool.delete(id); for (const v of s.viewers) v.end(); s.viewers.clear(); });
+  proc.on('exit', () => {
+    // The camera announced a sound track but sent none: picture only for this camera for a while,
+    // so the reconnect (and the next open) goes straight through.
+    if (!s.init && /stream 0:[1-9].*(after EOF|codec parameters)|codec parameters for stream 0:[1-9]/i.test(s.err)) noSound.set(id, Date.now() + 30 * 60e3);
+    if (pool.get(id) === s) pool.delete(id); for (const v of s.viewers) v.end(); s.viewers.clear();
+  });
   return s;
 }
 const opening = new Map();
