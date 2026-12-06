@@ -576,9 +576,10 @@ http.createServer(async (req, res) => {
         const j = JSON.parse(body);
         const names = knownNames(Object.keys(parse().cameras));
         if (typeof j.camera !== 'string' || !names.includes(j.camera)) return json(res, 400, { error: 'unknown camera' });
+        if (j.settings && Array.isArray(j.settings.also)) j.settings.also = j.settings.also.filter(n => n !== j.camera && names.includes(n));
         const saved = camsettings.set(j.camera, j.settings);
-        // "Apply to all cameras": everything except zones (each camera's view is different)
-        if (j.all === true) for (const n of names) if (n !== j.camera) camsettings.set(n, { ...camsettings.clean(j.settings), zones: camsettings.get(n).zones });
+        // "Apply to all cameras": everything except zones and linked cameras (those are per camera)
+        if (j.all === true) for (const n of names) if (n !== j.camera) camsettings.set(n, { ...camsettings.clean(j.settings), zones: camsettings.get(n).zones, also: camsettings.get(n).also });
         console.log(new Date().toISOString(), 'camera settings saved for', j.all === true ? 'all cameras (from ' + j.camera + ')' : j.camera, 'by', me.name);
         json(res, 200, saved);
       } catch { json(res, 400, { error: 'bad json' }); }

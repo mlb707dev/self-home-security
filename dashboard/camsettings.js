@@ -5,13 +5,15 @@
 //  - show: which kinds of event appear in the timeline.
 //  - before / after: seconds kept around each event for clips this computer records.
 //  - record: whether this computer records the camera itself (recorder.js).
+//  - also: other cameras to record at the same time ("linked" cameras, e.g. a doorbell and the
+//    driveway camera that sees the same visitor arrive).
 // These filter what the dashboard shows. The camera's own motion settings stay in the maker's app.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
 const FILE = path.join(process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam'), 'camera-settings.json');
-const DEFAULT = { sensitivity: 'medium', zones: [], show: { person: true, vehicle: true, animal: true, motion: true }, before: 5, after: 30, record: true };
+const DEFAULT = { sensitivity: 'medium', zones: [], show: { person: true, vehicle: true, animal: true, motion: true }, before: 5, after: 30, record: true, also: [] };
 const LEVELS = {
   low:    { min: 0.6, strong: 0.85, vmin: 0.7, area: 0.004 },
   medium: { min: 0.5, strong: 0.75, vmin: 0.6, area: 0 },
@@ -26,7 +28,7 @@ function readAll() {
   cacheAt = Date.now();
   return cache;
 }
-const withDefaults = s => ({ ...DEFAULT, ...(s || {}), show: { ...DEFAULT.show, ...((s || {}).show || {}) }, zones: (s || {}).zones || [] });
+const withDefaults = s => ({ ...DEFAULT, ...(s || {}), show: { ...DEFAULT.show, ...((s || {}).show || {}) }, zones: (s || {}).zones || [], also: (s || {}).also || [] });
 const get = name => withDefaults(readAll()[name]);
 function all(names) { const raw = readAll(), out = {}; for (const n of new Set([...(names || []), ...Object.keys(raw)])) out[n] = withDefaults(raw[n]); return out; }
 
@@ -46,6 +48,7 @@ function clean(s) {
     before: BEFORE.includes(+s.before) ? +s.before : DEFAULT.before,
     after: AFTER.includes(+s.after) ? +s.after : DEFAULT.after,
     record: s.record !== false,
+    also: [...new Set((Array.isArray(s.also) ? s.also : []).filter(n => typeof n === 'string' && n.trim()).map(n => n.slice(0, 60)))].slice(0, 8),
   };
 }
 function set(name, s) {

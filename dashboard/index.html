@@ -975,6 +975,7 @@ function renderCamSet() {
     ${sw('motion', '🏃 Plain motion', 'Motion where nothing was detected (wind, shadows, rain). Doorbell presses always show.')}
     <h2 class="sec">Recording</h2>
     <div class="setrow"><span>Record on this computer<small>Saves a clip of every motion and doorbell press on this computer, without the maker's cloud plan. Battery cameras wake for each clip, so their battery runs down a little faster.</small></span><button class="switch ${Z.record !== false ? 'on' : ''}" id="csrec" aria-label="Record on this computer"></button></div>
+    ${(() => { const others = ordered(S.devices).map(d => d.name).concat(Object.keys((S.camsets && S.camsets.cameras) || {})).filter((n, i, a) => n !== name && a.indexOf(n) === i); return others.length ? `<div class="setrow" style="flex-wrap:wrap"><span>Also record<small>When this camera sees something, record these too, e.g. the driveway camera that sees the same visitor arrive. Shown in the timeline as linked.</small></span><span class="seg" style="flex-wrap:wrap">${others.map(n => `<button data-also="${esc(n)}" class="${(Z.also || []).includes(n) ? 'on' : ''}">${esc(n)}</button>`).join('')}</span></div>` : ''; })()}
     <div class="setrow"><span>Before the event</span>${seg('before', (S.camsets && S.camsets.before) || [0, 5, 10, 15, 30], v => v + 's')}</div>
     <div class="setrow"><span>After the event</span>${seg('after', (S.camsets && S.camsets.after) || [5, 10, 15, 30, 60, 120], v => v >= 60 ? v / 60 + 'm' : v + 's')}</div>
     <div class="note">Used for clips this computer records ("before" needs a camera that streams all the time; cloud and battery cameras start recording when motion starts). Recordings kept by ${esc(MAKER_APP)} follow that app's own length setting. Motion sensitivity and motion zones on the camera itself are also set there.</div>
@@ -990,6 +991,7 @@ function renderCamSet() {
   document.querySelectorAll('[data-zdel]').forEach(b => b.onclick = () => { Z.zones.splice(+b.dataset.zdel, 1); S.csDirty = true; S.csMsg = ''; renderCamSet(); });
   ['sensitivity', 'before', 'after'].forEach(k => document.querySelectorAll(`[data-${k}]`).forEach(b => b.onclick = () => {
     Z[k] = k === 'sensitivity' ? b.dataset[k] : +b.dataset[k]; S.csDirty = true; S.csMsg = ''; renderCamSet(); }));
+  document.querySelectorAll('[data-also]').forEach(b => b.onclick = () => { const n = b.dataset.also, a = Z.also || []; Z.also = a.includes(n) ? a.filter(x => x !== n) : [...a, n]; S.csDirty = true; S.csMsg = ''; renderCamSet(); });
   $('csrec').onclick = () => { Z.record = Z.record === false; S.csDirty = true; S.csMsg = ''; renderCamSet(); };
   document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { Z.show[b.dataset.show] = !Z.show[b.dataset.show]; S.csDirty = true; S.csMsg = ''; renderCamSet(); });
   $('csall').onchange = e => { S.csAll = e.target.checked; renderCamSet(); };

@@ -21,6 +21,7 @@ let connectFn = null, camsettings = null, onClip = null, hooks = {}, attachedTo 
 const FRAME_SECS = MAX / 1000;    // look at a picture every second for the whole recording (a person can walk up well after the first motion)
 let lastError = null, made = 0, lastClip = null;
 const active = new Map();          // camera id -> recording
+const byName = new Map();          // camera name -> device (for linked cameras)
 const listeners = [];
 
 fs.mkdirSync(WORK, { recursive: true, mode: 0o700 });
@@ -37,12 +38,20 @@ function afterSecs(name, doorbell) {
   return Math.max(a, doorbell ? DOORBELL_AFTER : 0);
 }
 
-async function begin(dev, kind) {
+// Linked cameras ("also record" in Camera settings) start with the camera that saw the event and
+// keep recording as long as it does. A linked recording never starts further links.
+function startLinked(name) {
+  let also = []; try { also = camsettings.get(name).also || []; } catch {}
+  for (const n of also) { const d = byName.get(n); if (d && n !== name) begin(d, 'linked', name); }
+}
+
+async function begin(dev, kind, source) {
   const id = dev.id, name = dev.name;
+  if (kind !== 'linked') startLinked(name);
   const cur = active.get(id);
   if (cur) { cur.until = Math.max(cur.until, Date.now() + afterSecs(name, kind === 'ding') * 1000); if (kind === 'ding') cur.kind = 'ding'; return; }
   if (!wants(name)) return;
-  const rec = { id, name, kind, trigger: Date.now(), until: Date.now() + afterSecs(name, kind === 'ding') * 1000, motion: kind === 'motion', proc: null, firstData: 0 };
+  const rec = { id, name, kind, source: kind === 'linked' ? source : null, trigger: Date.now(), until: Date.now() + afterSecs(name, kind === 'ding') * 1000, motion: kind === 'motion', proc: null, firstData: 0 };
   active.set(id, rec);
   try {
     const c = await connectFn();
@@ -77,6 +86,7 @@ async function begin(dev, kind) {
 setInterval(() => {
   for (const rec of active.values()) {
     if (!rec.proc || rec.stopping) continue;
+    if (rec.source && [...active.values()].some(r => r.name === rec.source && !r.stopping)) continue;   // linked: wait for the camera that saw it
     if (!rec.firstData && Date.now() - rec.trigger > 60e3) { rec.stopping = true; try { rec.proc.kill('SIGKILL'); } catch {} continue; }   // camera never woke
     // the "after" time counts from real video too: the camera's wake-up doesn't eat into it
     const minEnd = rec.firstData ? rec.firstData + afterSecs(rec.name, rec.kind === 'ding') * 1000 : Infinity;
@@ -109,7 +119,7 @@ async function finish(rec) {
   const thumb = rec.file.replace(/\.mp4$/, '.jpg');
   try { await run(rec.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-ss', '1.5', '-i', rec.file, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '5', '-y', thumb]); } catch {}
   const dur = Math.max(1000, Date.now() - start);
-  onClip(clipId, { camera: rec.name, start, dur, kind: rec.kind === 'ding' ? 'ding' : 'motion', labels: {}, at: Date.now(), own: true }, rec.file, fs.existsSync(thumb) ? thumb : null);
+  onClip(clipId, { camera: rec.name, start, dur, kind: rec.kind === 'ding' ? 'ding' : rec.kind === 'linked' ? 'on_demand_link' : 'motion', labels: {}, at: Date.now(), own: true }, rec.file, fs.existsSync(thumb) ? thumb : null);
   made++; lastClip = Date.now(); lastError = null;
 }
 
@@ -123,6 +133,7 @@ async function attach() {
   for (const id of Object.keys(sm.getSystemState())) {
     const dev = sm.getDeviceById(id);
     if (!dev || !(dev.interfaces || []).includes('VideoCamera')) continue;
+    byName.set(dev.name, dev);
     if ((dev.interfaces || []).includes('MotionSensor')) listeners.push(sm.listenDevice(id, 'MotionSensor', (src, details, data) => {
       const rec = active.get(id);
       if (data) { if (rec) rec.motion = true; begin(dev, 'motion'); }
