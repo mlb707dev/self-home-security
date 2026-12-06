@@ -153,6 +153,7 @@ if (live) { try { livestream = require('./livestream'); talk = require('./talk')
 if (live && process.env.HOMECAM_LABELS !== '0') { try { labeler = require('./labeler'); if (process.env.HOMECAM_LABELS !== 'readonly') labeler.start(live.connect); } catch (e) { console.log('labeler off:', e.message); } }
 const archive = require('./archive');
 const recorder = require('./recorder');
+const cloud = require('./cloud');
 // This computer's own recordings (motion / doorbell → clip), unless HOMECAM_RECORD=0.
 if (labeler && process.env.HOMECAM_LABELS !== 'readonly') recorder.start(live.connect, camsettings, labeler.addOwn);
 // Copy downloaded clips to the external drive (if plugged in and set up) every 5 minutes.
@@ -339,8 +340,12 @@ http.createServer(async (req, res) => {
   const admin = me.role === 'admin';
   if (url.pathname === '/api/me') {
     // admins also see which version is running (written by the auto-deploy job)
-    if (admin) { try { const d = JSON.parse(fs.readFileSync(path.join(HOME, 'homecam', 'autodeploy.json'), 'utf8'));
-      return json(res, 200, { ...me, version: { sha: (d.deployed || '').slice(0, 7), at: d.deployedAt || null, checked: d.checked || null, problem: d.lastError || null }, drive: archive.status(), recorder: recorder.status() }); } catch {} }
+    if (admin) {
+      let version = null;
+      try { const d = JSON.parse(fs.readFileSync(path.join(HOME, 'homecam', 'autodeploy.json'), 'utf8'));
+        version = { sha: (d.deployed || '').slice(0, 7), at: d.deployedAt || null, checked: d.checked || null, problem: d.lastError || null }; } catch {}
+      return json(res, 200, { ...me, ...(version ? { version } : {}), drive: archive.status(), recorder: recorder.status(), cloud: cloud.status() });
+    }
     return json(res, 200, me);
   }
   if (url.pathname.startsWith('/api/users')) {
@@ -535,6 +540,23 @@ http.createServer(async (req, res) => {
       catch (e) { json(res, 400, { error: String(e.message || e).slice(0, 100) }); }
     });
   }
+  if (url.pathname.startsWith('/api/cloud')) {
+    if (!admin) return json(res, 403, { error: 'admins only' });
+    if (url.pathname === '/api/cloud' && req.method === 'GET') return json(res, 200, cloud.status());
+    if (req.method !== 'POST' || !(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 400, { error: 'bad request' });
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 5000) req.destroy(); });
+    return req.on('end', async () => {
+      let j; try { j = JSON.parse(body); } catch { return json(res, 400, { error: 'bad json' }); }
+      if (url.pathname === '/api/cloud/config') {
+        try { const st = await cloud.configure(j); console.log(new Date().toISOString(), 'cloud backup set up by', me.name); return json(res, 200, st); }
+        catch (e) { return json(res, 400, { error: String(e.message || e).slice(0, 200) }); }
+      }
+      // The key that opens the backups: shown to an admin who asks, to save in a password manager.
+      if (url.pathname === '/api/cloud/key' && j.confirm === true) { console.log(new Date().toISOString(), 'cloud recovery key shown to', me.name); return json(res, 200, { key: cloud.recoveryKey() }); }
+      json(res, 404, { error: 'not found' });
+    });
+  }
   if (url.pathname === '/api/camsettings') {
     if (req.method === 'GET') {
       const names = knownNames(Object.keys(parse().cameras));
@@ -625,6 +647,9 @@ http.createServer(async (req, res) => {
 // Only events that happen after the dashboard starts; each camera has a short cool-down per kind,
 // and each camera's own settings (zones, sensitivity, "show") apply before anything is sent.
 const pushContact = () => (selfDNS ? 'https://' + selfDNS : undefined);
+// Offsite backup: sends each clip as soon as it lands (see cloud.js); warns once if the ceiling is reached.
+if (labeler && process.env.HOMECAM_LABELS !== 'readonly') cloud.start({ clips: labeler.clips, cachedPath: labeler.cachedPath },
+  () => notify('around', { title: '☁️ Cloud backup is full', body: 'New clips are not being sent offsite. Open Customize to check.', url: '/#/customize', tag: 'cloudfull' }, 'cloudfull', 864e5));
 const NOTE = { started: Date.now(), seen: new Set(), cool: new Map(), aroundReady: false };
 function notify(kind, msg, coolKey, coolMs) {
   if (Date.now() - (NOTE.cool.get(coolKey) || 0) < coolMs) return;

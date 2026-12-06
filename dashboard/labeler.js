@@ -18,6 +18,8 @@ const CACHE = path.join(DIR, 'clipcache');
 const EVENTS = path.join(DIR, 'events.log');
 const KEEP_DAYS = +(process.env.HOMECAM_LABEL_DAYS || 30);
 const CACHE_CLIPS = +(process.env.HOMECAM_CACHE_CLIPS || 150);
+const CACHE_DAYS = +(process.env.HOMECAM_CACHE_DAYS || 7);
+const CACHE_GB = +(process.env.HOMECAM_CACHE_GB || 10);
 const FRAMES = 12;
 
 let store = {};
@@ -67,7 +69,7 @@ function download(id) {
       } finally { fs.closeSync(fd); }
       st.size = st.written;
       fs.renameSync(st.file, cached(id)); st.file = cached(id); st.done = true;
-      trimCache();
+      toCloud(); trimCache();
       if (!store[id].labeled && !labelQueue.includes(id)) labelQueue.push(id);
     } catch (e) { st.failed = true; lastError = String(e.message || e); fs.rmSync(st.file, { force: true }); }
     finally { setTimeout(() => downloads.delete(id), 60e3); }
@@ -75,15 +77,27 @@ function download(id) {
   downloads.set(id, st);
   return st;
 }
+// The internal disk keeps the last CACHE_DAYS of clips (at most CACHE_GB), and never fewer than
+// the newest CACHE_CLIPS. Age is the clip's own time, not when it was downloaded. Older clips
+// live on the archive drive and in the cloud backup.
 function trimCache() {
-  const old = fs.readdirSync(CACHE).filter(n => n.endsWith('.mp4')).map(n => ({ n, t: fs.statSync(path.join(CACHE, n)).mtimeMs }))
-    .sort((x, y) => y.t - x.t).slice(CACHE_CLIPS);
-  for (const o of old) fs.rmSync(path.join(CACHE, o.n), { force: true });
+  const files = fs.readdirSync(CACHE).filter(n => n.endsWith('.mp4')).map(n => {
+    const st = fs.statSync(path.join(CACHE, n)), id = n.slice(0, -4);
+    return { n, size: st.size, t: (store[id] && store[id].start) || st.mtimeMs };
+  }).sort((x, y) => y.t - x.t);
+  const cutoff = Date.now() - CACHE_DAYS * 864e5;
+  let total = 0;
+  files.forEach((f, i) => {
+    total += f.size;
+    if (i >= CACHE_CLIPS && (f.t < cutoff || total > CACHE_GB * 1e9)) fs.rmSync(path.join(CACHE, f.n), { force: true });
+  });
 }
 
 // What the server needs to answer a (range) request for clip `id`.
 // Returns { file, size, ready(end) } where ready resolves when bytes up to `end` exist.
 let archive = null; try { archive = require('./archive'); } catch {}
+let cloud = null; try { cloud = require('./cloud'); } catch {}
+const toCloud = () => { if (cloud) cloud.kick(); };   // offsite copy goes first, as soon as a clip lands
 async function stream(id) {
   const old = !fs.existsSync(cached(id)) && archive && archive.find(id);
   if (old) { const size = fs.statSync(old).size; return { file: old, size, ready: async () => true }; }
@@ -161,7 +175,7 @@ async function labelOne(c, det, id) {
     r.labels = summarize(per); r.frames = per.length; delete r.error;
   } catch (e) { r.error = String(e.message || e).slice(0, 120); }
   finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-  r.labeled = Date.now(); save();
+  r.labeled = Date.now(); save(); toCloud();
 }
 
 // ---- discovery ----
@@ -256,7 +270,7 @@ function start(connect) {
 function addOwn(id, rec, file, thumb) {
   fs.renameSync(file, cached(id));
   if (thumb) { try { fs.renameSync(thumb, path.join(THUMBS, id + '.jpg')); rec.thumb = true; } catch {} }
-  store[id] = rec; save(); trimCache();
+  store[id] = rec; save(); toCloud(); trimCache();
   if (!labelQueue.includes(id)) labelQueue.unshift(id);
 }
 

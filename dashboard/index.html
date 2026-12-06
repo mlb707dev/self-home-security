@@ -447,9 +447,7 @@ function renderCustomize() {
     <div class="opt"><span>Show recent activity on home</span><button class="switch ${P.showActivity ? 'on' : ''}" id="actsw"></button></div>
     <div style="margin-top:14px"><button class="chip" id="reset">Reset to default</button></div>
     <div class="note">Changes save on the home computer, so every paired phone and laptop sees the same layout.</div>
-    ${S.me && S.me.version ? `<div class="note" style="margin-top:14px">Version ${esc(S.me.version.sha || 'local')}${S.me.version.at ? ' · updated ' + dayLabel(S.me.version.at) + ' ' + fmtTime(S.me.version.at) : ''}${S.me.version.problem ? '<br>⚠ Last update not applied: ' + esc(S.me.version.problem) : ''}</div>` : ''}
-    ${S.me && S.me.recorder && S.me.recorder.on ? `<div class="note">🎥 Own recorder: ${S.me.recorder.recording.length ? 'recording ' + esc(S.me.recorder.recording.join(', ')) : 'waiting for motion'} · ${S.me.recorder.made} clips since last restart${S.me.recorder.lastError ? '<br>⚠ ' + esc(S.me.recorder.lastError) : ''}</div>` : ''}
-    ${S.me && S.me.drive && S.me.drive.configured ? `<div class="note">${S.me.drive.connected ? `💾 Recording drive: ${S.me.drive.clips} clips kept · ${S.me.drive.freeGB} of ${S.me.drive.sizeGB} GB free${S.me.drive.lastError ? '<br>⚠ ' + esc(S.me.drive.lastError) : ''}` : '💾 Recording drive not connected: clips are kept on this computer only until it is plugged back in.'}</div>` : ''}`;
+    ${S.me && S.me.version ? `<div class="note" style="margin-top:14px">Version ${esc(S.me.version.sha || 'local')}${S.me.version.at ? ' · updated ' + dayLabel(S.me.version.at) + ' ' + fmtTime(S.me.version.at) : ''}${S.me.version.problem ? '<br>⚠ Last update not applied: ' + esc(S.me.version.problem) : ''}</div>` : ''}`;
   const list = $('dlist');
   let drag = null;
   list.querySelectorAll('.handle').forEach(h => {
@@ -616,7 +614,7 @@ function fullScreen(v) {
 
 function render() {
   paintSirenSlot();
-  try { if (S.view === 'people' && isAdmin()) return renderPeople(); if (S.view === 'around') return renderAround(); if (S.view === 'notify') return renderNotify(); if (S.view === 'camsets' && isAdmin()) return renderCamSets(); if (S.view === 'camset' && isAdmin()) return renderCamSet(); if (editing()) return renderCustomize(); const r = route(); r ? renderCam(r) : renderHome(); }
+  try { if (S.view === 'people' && isAdmin()) return renderPeople(); if (S.view === 'around') return renderAround(); if (S.view === 'notify') return renderNotify(); if (S.view === 'backups' && isAdmin()) return renderBackups(); if (S.view === 'camsets' && isAdmin()) return renderCamSets(); if (S.view === 'camset' && isAdmin()) return renderCamSet(); if (editing()) return renderCustomize(); const r = route(); r ? renderCam(r) : renderHome(); }
   catch (e) {
     reportError('render: ' + (e.stack || e.message) + ' hash=' + location.hash);
     $('app').innerHTML = `<a class="back" id="back">‹ Back</a><div class="warn">Something went wrong showing this screen. It has been reported. (${esc(e.message)})</div>`;
@@ -637,6 +635,7 @@ function openMenu() {
     ${item('notify', '🔔', 'Notifications', 'Alerts on this phone\'s lock screen')}
     ${admin ? `<div class="msec">Settings</div>
     ${item('camsets', '🎛️', 'Camera settings', 'Zones, sensitivity, what shows up')}
+    ${item('backups', '💾', 'Recordings and backups', 'Recorder, archive drive, cloud')}
     ${item('people', '👥', 'People', 'Who can open this app')}
     ${item('customize', '⚙️', 'Customize', 'Camera order, tile size, activity')}` : ''}
     <div class="msec">This device</div>
@@ -647,6 +646,7 @@ function openMenu() {
     const w = b.dataset.mi; closeMenu();
     if (w === 'around') openAround();
     else if (w === 'notify') openNotify();
+    else if (w === 'backups') openBackups();
     else if (w === 'home') { S.edit = false; S.view = null; if (location.hash) go(null); else render(); }
     else if (w === 'camsets') { S.edit = false; S.view = 'camsets'; window.scrollTo(0, 0); loadCamSettings().then(render); }
     else if (w === 'people') openPeople();
@@ -813,6 +813,52 @@ function renderNotify() {
   });
   const t = $('ptest'); if (t) t.onclick = async () => { t.disabled = true; try { await pushPost('test', { endpoint:P.sub.endpoint }); msg('Sent. It should appear in a few seconds.'); } catch (e) { msg('Test failed: ' + e.message); } t.disabled = false; };
   const off = $('poff'); if (off) off.onclick = async () => { try { await pushPost('unsubscribe', { endpoint:P.sub.endpoint }); await P.sub.unsubscribe(); } catch {} S.push = await pushState(); S.nMsg = 'Notifications are off on this phone.'; render(); };
+}
+
+// ---- recordings and backups (admins) ----
+async function openBackups() { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'backups'; S.bMsg = ''; S.bForm = false; S.bKey = null; window.scrollTo(0, 0); await loadMe(); render(); }
+async function loadMe() { try { S.me = await (await fetch('/api/me', { cache:'no-store' })).json(); } catch {} }
+function renderBackups() {
+  const M = S.me || {}, R = M.recorder, D = M.drive, C = M.cloud || {};
+  const line = (icon, title, text, warn) => `<div class="setrow"><span>${icon} ${title}<small>${text}${warn ? `<br><span style="color:#ffb4b4">⚠ ${esc(warn)}</span>` : ''}</small></span></div>`;
+  const rec = !R || !R.on ? line('🎥', 'Recorder', 'Off on this computer.')
+    : line('🎥', 'Recorder', `${R.recording.length ? 'Recording ' + esc(R.recording.join(', ')) + ' now' : 'Waiting for motion'} · ${R.made} clips since the last restart${R.lastClip ? ', newest ' + ago(R.lastClip) : ''}. Switch cameras on or off in Camera settings.`, R.lastError);
+  const drv = !D || !D.configured ? line('💾', 'Archive drive', 'Not set up. See the backup guide.')
+    : !D.connected ? line('💾', 'Archive drive', 'Not connected: clips stay on this computer until it is plugged back in.')
+    : line('💾', 'Archive drive', `${D.clips} clips kept · ${D.freeGB} of ${D.sizeGB} GB free · checked every 5 minutes.`, D.lastError);
+  const cld = !C.configured ? line('☁️', 'Cloud backup', 'Not set up yet. Every clip would be sent offsite, encrypted, the moment it lands here.')
+    : line('☁️', 'Cloud backup', `${esc(C.bucket)} · ${C.objects} files, ${C.usedGB} of ${C.capGB} GB · ${C.busy ? 'sending now' : C.lastUpload ? 'last sent ' + ago(C.lastUpload) : 'nothing sent yet'}. Every clip goes first, the moment it lands; ordinary motion is kept 30 days, people, vehicles and doorbell presses 12 months.`, C.lastError);
+  const form = `<div class="note" style="margin-top:10px">In your storage provider (for Cloudflare: R2 → your bucket → Manage API tokens), create a key with <b>Object Read &amp; Write</b> for <b>this one bucket only</b>, then paste its details here. They are stored only on this computer and never shown again.</div>
+    <div style="margin-top:8px">
+      <input class="field" id="cEnd" placeholder="Endpoint, e.g. https://<account>.r2.cloudflarestorage.com" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input class="field" id="cBkt" placeholder="Bucket name" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input class="field" id="cId" placeholder="Access key ID" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input class="field" id="cSec" type="password" placeholder="Secret access key" autocomplete="new-password">
+      <button class="big-btn red" id="cSave" style="background:var(--blue)">Check and save</button>
+    </div>`;
+  $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec">Recordings and backups</h2>
+    ${rec}${drv}${cld}
+    ${!C.configured || S.bForm ? form : `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="chip" id="cChange">Change cloud settings</button><button class="chip" id="cKey">Show recovery key</button></div>`}
+    ${S.bKey ? `<div class="warn" style="margin-top:10px">Recovery key: save it in your password manager now. Without it, nobody (you included) can open the cloud backups if this computer is lost.<div style="font-family:ui-monospace,monospace;word-break:break-all;margin-top:8px;user-select:all">${esc(S.bKey)}</div></div>` : ''}
+    <div id="bmsg">${S.bMsg ? `<div class="note">${esc(S.bMsg)}</div>` : ''}</div>`;
+  $('back').onclick = () => { S.view = null; S.bKey = null; S.bVals = null; window.scrollTo(0, 0); render(); };
+  if ($('cEnd') && S.bVals) { $('cEnd').value = S.bVals.endpoint || ''; $('cBkt').value = S.bVals.bucket || ''; $('cId').value = S.bVals.accessKeyId || ''; $('cSec').value = S.bVals.secretAccessKey || ''; }
+  const ch = $('cChange'); if (ch) ch.onclick = () => { S.bForm = true; renderBackups(); };
+  const k = $('cKey'); if (k) k.onclick = async () => {
+    if (!confirm('Show the recovery key on this screen? Anyone who sees it, and has the cloud files, could open your recordings.')) return;
+    const r = await fetch('/api/cloud/key', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ confirm:true }) });
+    S.bKey = r.ok ? (await r.json()).key : null; S.bMsg = r.ok ? '' : 'Could not load the key.'; renderBackups();
+  };
+  const sv = $('cSave'); if (sv) sv.onclick = async () => {
+    sv.disabled = true; sv.textContent = 'Checking…';
+    const body = { endpoint:$('cEnd').value, bucket:$('cBkt').value, accessKeyId:$('cId').value, secretAccessKey:$('cSec').value };
+    S.bVals = body;   // kept only in this screen's memory, so a typo doesn't mean typing everything again
+    const r = await fetch('/api/cloud/config', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(body) }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (r && r.ok) { S.bForm = false; S.bVals = null; S.bMsg = '✅ Cloud backup is on. Clips start sending now. Next: tap "Show recovery key" and save it in your password manager.'; await loadMe(); }
+    else S.bMsg = '⚠ ' + (j.error || 'Could not reach this computer.');
+    renderBackups();
+  };
 }
 
 // ---- per-camera settings ----
