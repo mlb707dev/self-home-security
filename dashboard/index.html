@@ -602,7 +602,7 @@ function renderCam(name) {
       ${isAdmin() ? `<button class="chip" id="camset" data-cam="${esc(name)}">⚙ Settings</button>` : ''}
     </div>
     ${d.id ? `<button class="livebtn" id="golive" data-id="${esc(d.id)}">▶ Go live</button>` : ''}
-    ${d.id ? `<div class="ctlrow"><button class="tog" id="livesound" hidden>🔇 Sound off</button><button class="tog" id="livefull" hidden>⛶ Full screen</button>${d.talk ? `<button class="tog talk" id="talkbtn" data-id="${esc(d.id)}">🎙 Talk</button>` : ''}</div>` : ''}
+    ${d.id ? `<div class="ctlrow"><button class="tog" id="livesound" hidden>🔇 Sound off</button><button class="tog" id="livefull" hidden>⛶ Full screen</button>${d.talk ? `<button class="tog talk" id="talkbtn" data-id="${esc(d.id)}">🎙 Hold for Talk</button>` : ''}</div>` : ''}
     ${quiet(d) ? '<div class="warn">⚠ No events in the last 24 hours. Check that motion alerts are on and not snoozed for this camera in the camera app.</div>' : ''}
     <h2 class="sec">History</h2>
     ${filterBar(false)}
@@ -1416,20 +1416,27 @@ async function startLive(id) {
   };
 }
 
-// Talk: off by default. Turning it on asks for the microphone, wakes live view (to hear the
-// answer) and streams your voice to the camera speaker until you turn it off or leave.
-const T = { on:false };
+// Talk: off by default, and never on by accident. It takes a deliberate press-and-hold to turn
+// on; a tap turns it off. While on it asks for the microphone, wakes live view (to hear the
+// answer) and streams your voice to the camera speaker. It stops when you tap, leave the
+// screen, switch apps or lock the phone; leaving while it is still starting cancels it outright.
+const T = { on:false, gen:0 };
 async function startTalk(id) {
-  const btn = $('talkbtn');
+  const btn = $('talkbtn'), gen = ++T.gen;
+  const cancelled = () => gen !== T.gen;
+  T.starting = true;
   if (!window.isSecureContext || !navigator.mediaDevices) { alert('Talking needs the secure address. Open https://' + location.host.replace(/:\d+$/, '') + ' instead.'); return; }
   try {
     btn.textContent = '🎙 Starting…';
-    T.stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true } });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true } });
+    if (cancelled()) { stream.getTracks().forEach(t => t.stop()); return; }
+    T.stream = stream;
     startLive(id);
     const r = await fetch('/api/talk/start', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ id }) });
     const j = await r.json();
+    if (cancelled()) { if (j.token) fetch('/api/talk/stop', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ token:j.token }) }).catch(() => {}); return; }
     if (!r.ok) throw new Error(j.error || 'the camera did not accept audio');
-    T.token = j.token; T.on = true; T.queue = []; T.sending = false;
+    T.token = j.token; T.on = true; T.starting = false; T.queue = []; T.sending = false;
     const ctx = T.ctx = new (window.AudioContext || window.webkitAudioContext)();
     const src = ctx.createMediaStreamSource(T.stream), proc = T.proc = ctx.createScriptProcessor(4096, 1, 1);
     const ratio = ctx.sampleRate / 16000;
@@ -1441,7 +1448,23 @@ async function startTalk(id) {
     };
     src.connect(proc); proc.connect(ctx.destination);
     btn.classList.add('on'); btn.textContent = '🎙 Talking… tap to stop';
-  } catch (e) { stopTalk(); alert('Could not start talking: ' + (e.message || e)); }
+  } catch (e) { if (cancelled()) return; stopTalk(); alert('Could not start talking: ' + (e.message || e)); }
+}
+// Press and hold for most of a second to turn Talk on (the button fills as you hold); tap to turn it off.
+function talkButton(btn) {
+  if (!btn) return;
+  btn.classList.add('hold'); btn.style.setProperty('--hold', '0.8s');
+  let t = null;
+  const cancel = () => { clearTimeout(t); t = null; btn.classList.remove('holding'); };
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (T.on || T.stream || T.starting) { stopTalk(); return; }
+    cancel(); void btn.offsetWidth; btn.classList.add('holding');
+    t = setTimeout(() => { cancel(); if (navigator.vibrate) navigator.vibrate(40); startTalk(btn.dataset.id); }, 800);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, cancel));
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+  btn.onclick = e => e.preventDefault();
 }
 async function pump() {
   if (T.sending || !T.on) return; T.sending = true;
@@ -1454,12 +1477,12 @@ async function pump() {
 }
 function stopTalk() {
   const was = T.on || T.stream;
-  T.on = false;
+  T.on = false; T.starting = false; T.gen++;   // also cancels a start still in progress
   try { T.proc && T.proc.disconnect(); } catch {} try { T.ctx && T.ctx.close(); } catch {}
   if (T.stream) T.stream.getTracks().forEach(t => t.stop());
   if (T.token) fetch('/api/talk/stop', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ token:T.token }) }).catch(() => {});
   T.stream = T.ctx = T.proc = T.token = null;
-  const btn = $('talkbtn'); if (btn) { btn.classList.remove('on'); btn.textContent = '🎙 Talk'; }
+  const btn = $('talkbtn'); if (btn) { btn.classList.remove('on'); btn.textContent = '🎙 Hold for Talk'; }
   return was;
 }
 window.addEventListener('pagehide', stopTalk);
@@ -1494,7 +1517,7 @@ function wire() {
   const m = $('more'); if (m) m.onclick = () => { S.shown += 60; render(); };
   const b = $('back'); if (b) b.onclick = () => { stopTalk(); stopLiveStream(); S.liveOn = null; S.liveOff = null; go(null); };
   const gl = $('golive'); if (gl) { gl.onpointerdown = () => warmLive(gl.dataset.id); gl.onclick = () => startLive(gl.dataset.id); }
-  const tb = $('talkbtn'); if (tb) tb.onclick = () => T.on ? stopTalk() : startTalk(tb.dataset.id);
+  talkButton($('talkbtn'));
   const cs = $('camset'); if (cs) cs.onclick = () => openCamSettings(cs.dataset.cam);
   wireAroundRow();
 }
