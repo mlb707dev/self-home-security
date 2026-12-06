@@ -755,6 +755,8 @@ function wireAroundSetup(A) {
 }
 
 // ---- lock-screen notifications (Web Push) ----
+const PUSH_SHORT = { doorbell:'🔔 Doorbell', person:'👤 People', vehicle:'🚗 Vehicles', animal:'🐾 Animals', motion:'🏃 Motion', around:'🏘️ Local alerts' };
+const fmtHM = hm => { const [h, m] = hm.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return fmtTime(d.getTime()); };
 const PUSH_KINDS = [['doorbell', '🔔 Doorbell presses'], ['person', '👤 People'], ['vehicle', '🚗 Moving vehicles'], ['animal', '🐾 Animals'],
   ['motion', '🏃 Any motion', 'Can be a lot. Follows each camera\'s "plain motion" setting.'], ['around', '🏘️ Local alerts', 'Weather and emergency alerts, and forwarded alert texts']];
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -784,10 +786,26 @@ function renderNotify() {
   else if (P.permission === 'denied') body = `<div class="warn">Notifications are blocked for this app. ${isIOS() ? 'Open iPhone <b>Settings</b> → <b>Notifications</b> → <b>' + esc(document.title.replace(/^🔴 LIVE · /, '') || 'Home Security') + '</b> and allow them' : 'Allow notifications for this site in your browser settings'}, then come back.</div>`;
   else if (!P.sub || !P.prefs) body = `<div class="note">Get doorbell presses, people at your cameras and local alerts on this phone's lock screen, even when the app is closed.</div>
       <button class="big-btn" id="pon" style="background:var(--blue);color:#fff">🔔 Turn on notifications</button>`;
-  else body = `<h2 class="sec">Send me</h2>
+  else {
+    const Q = P.prefs.quiet || { on:false, from:'22:00', to:'07:00', allow:[] }, cams = P.prefs.cams || {};
+    const names = ordered(S.devices).map(d => d.name);
+    const paused = P.prefs.pauseUntil && P.prefs.pauseUntil > Date.now();
+    const times = Array.from({ length:48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+    const tsel = (id, v) => `<select class="field" id="${id}" style="width:auto;margin:0;padding:8px 10px">${times.map(t => `<option value="${t}" ${t === v ? 'selected' : ''}>${fmtHM(t)}</option>`).join('')}</select>`;
+    body = `${paused ? `<div class="warn">⏸ Paused until ${fmtTime(P.prefs.pauseUntil)}${new Date(P.prefs.pauseUntil).toDateString() !== new Date().toDateString() ? ' ' + dayLabel(P.prefs.pauseUntil) : ''}. Nothing is sent to this phone until then.<div style="margin-top:8px"><button class="chip primary" id="presume">Resume now</button></div></div>`
+      : `<div class="ctlrow"><button class="chip" data-pause="1">⏸ Pause 1 hour</button><button class="chip" data-pause="morning">⏸ Pause until 7 AM</button></div>`}
+      <h2 class="sec">Send me</h2>
       ${PUSH_KINDS.map(([k, t, sub]) => `<div class="setrow"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><button class="switch ${P.prefs[k] ? 'on' : ''}" data-pk="${k}" aria-label="${t}"></button></div>`).join('')}
-      <div class="note">People, vehicles and animals arrive once a clip has been checked on the home computer (usually within a minute or two) and follow each camera's zones and settings. Doorbell presses arrive within seconds.</div>
+      <div class="note">Doorbell presses, people and animals arrive within seconds: the home computer checks the live picture while it records, using each camera's zones and sensitivity. Vehicles take a minute or two longer (it waits for the clip to tell parked from moving).</div>
+      ${names.length ? `<h2 class="sec">From these cameras</h2>
+      ${names.map(n => `<div class="setrow"><span>${esc(n)}</span><button class="switch ${cams[n] === false ? '' : 'on'}" data-pcam="${esc(n)}" aria-label="${esc(n)}"></button></div>`).join('')}` : ''}
+      <h2 class="sec">Quiet hours</h2>
+      <div class="setrow"><span>Quiet hours<small>Only what you pick below gets through during these hours.</small></span><button class="switch ${Q.on ? 'on' : ''}" id="pqon" aria-label="Quiet hours"></button></div>
+      ${Q.on ? `<div class="setrow"><span>From</span>${tsel('pqfrom', Q.from)}</div><div class="setrow"><span>To</span>${tsel('pqto', Q.to)}</div>
+      <div class="setrow" style="flex-wrap:wrap"><span>Still let through</span><span class="seg" style="flex-wrap:wrap">${PUSH_KINDS.map(([k, t]) => `<button data-pqa="${k}" class="${Q.allow.includes(k) ? 'on' : ''}">${PUSH_SHORT[k]}</button>`).join('')}</span></div>` : ''}
+      <div class="note">These choices are for this phone only; everyone in the home sets their own.</div>
       <div class="ctlrow"><button class="chip primary" id="ptest">Send a test</button><button class="chip" id="poff">Turn off on this phone</button></div>`;
+  }
   $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec">Notifications on this device</h2>${body}<div id="nmsg">${S.nMsg ? `<div class="note">${esc(S.nMsg)}</div>` : ''}</div>`;
   $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
   const msg = t => { S.nMsg = t; const m = $('nmsg'); if (m) m.innerHTML = `<div class="note">${esc(t)}</div>`; };
@@ -807,6 +825,19 @@ function renderNotify() {
     } catch (e) { S.nMsg = 'Could not turn on notifications: ' + e.message; }
     render();
   };
+  const save = async patch => {
+    try { P.prefs = (await pushPost('prefs', { endpoint:P.sub.endpoint, prefs:patch })).prefs; renderNotify(); } catch (e) { msg('Not saved: ' + e.message); }
+  };
+  document.querySelectorAll('[data-pcam]').forEach(b => b.onclick = () => { const c = { ...(P.prefs.cams || {}) }, n = b.dataset.pcam; if (c[n] === false) delete c[n]; else c[n] = false; save({ cams:c }); });
+  document.querySelectorAll('[data-pause]').forEach(b => b.onclick = () => {
+    const d = new Date(); if (b.dataset.pause === 'morning') { if (d.getHours() >= 7) d.setDate(d.getDate() + 1); d.setHours(7, 0, 0, 0); } else d.setTime(d.getTime() + 36e5);
+    save({ pauseUntil:d.getTime() });
+  });
+  const res = $('presume'); if (res) res.onclick = () => save({ pauseUntil:0 });
+  const Qn = () => ({ ...(P.prefs.quiet || {}) });
+  const qon = $('pqon'); if (qon) qon.onclick = () => save({ quiet:{ ...Qn(), on:!Qn().on } });
+  ['pqfrom', 'pqto'].forEach(id => { const s = $(id); if (s) s.onchange = () => save({ quiet:{ ...Qn(), [id === 'pqfrom' ? 'from' : 'to']:s.value } }); });
+  document.querySelectorAll('[data-pqa]').forEach(b => b.onclick = () => { const q = Qn(), k = b.dataset.pqa; q.allow = q.allow.includes(k) ? q.allow.filter(x => x !== k) : [...q.allow, k]; save({ quiet:q }); });
   document.querySelectorAll('[data-pk]').forEach(b => b.onclick = async () => {
     const k = b.dataset.pk, v = !P.prefs[k];
     try { P.prefs = (await pushPost('prefs', { endpoint:P.sub.endpoint, prefs:{ [k]:v } })).prefs; b.classList.toggle('on', P.prefs[k]); } catch (e) { msg('Not saved: ' + e.message); }
@@ -867,7 +898,7 @@ async function loadCamSettings() {
 }
 async function openCamSettings(name) {
   stopTalk(); stopLiveStream(); S.liveOn = null;
-  S.edit = false; S.view = 'camset'; S.csName = name; S.zs = null; S.zdraw = null; S.csMsg = '';
+  S.edit = false; S.view = 'camset'; S.csName = name; S.zs = null; S.zdraw = null; S.csMsg = ''; S.csAll = false;
   window.scrollTo(0, 0);
   await loadCamSettings(); render();
 }
@@ -944,7 +975,7 @@ function renderCamSet() {
     <div class="setrow"><span>Before the event</span>${seg('before', (S.camsets && S.camsets.before) || [0, 5, 10, 15, 30], v => v + 's')}</div>
     <div class="setrow"><span>After the event</span>${seg('after', (S.camsets && S.camsets.after) || [5, 10, 15, 30, 60, 120], v => v >= 60 ? v / 60 + 'm' : v + 's')}</div>
     <div class="note">Used for clips this computer records ("before" needs a camera that streams all the time; cloud and battery cameras start recording when motion starts). Recordings kept by ${esc(MAKER_APP)} follow that app's own length setting. Motion sensitivity and motion zones on the camera itself are also set there.</div>
-    <div class="savebar"><button class="big-btn red" id="cssave" style="background:var(--blue)">Save settings</button><div id="csmsg">${S.csMsg ? `<div class="note" style="margin:0">${esc(S.csMsg)}</div>` : ''}</div></div>`;
+    <div class="savebar"><label style="display:flex;align-items:center;gap:10px;margin:0 2px 10px;font-size:14px"><input type="checkbox" id="csall" style="width:20px;height:20px;accent-color:var(--blue)" ${S.csAll ? 'checked' : ''}> <span>Apply to all cameras<small style="display:block;color:var(--mid);font-size:12px">Sensitivity, timeline, recording. Zones stay per camera.</small></span></label><button class="big-btn red" id="cssave" style="background:var(--blue)">${S.csAll ? 'Save for all cameras' : 'Save settings'}</button><div id="csmsg">${S.csMsg ? `<div class="note" style="margin:0">${esc(S.csMsg)}</div>` : ''}</div></div>`;
   paintZones();
   $('back').onclick = () => { if (S.csDirty && !confirm('Leave without saving these changes?')) return; S.csDirty = false; S.view = 'camsets'; S.zs = null; S.zdraw = null; S.csMsg = ''; window.scrollTo(0, 0); render(); };
   $('zwrap').onclick = ev => {
@@ -958,15 +989,17 @@ function renderCamSet() {
     Z[k] = k === 'sensitivity' ? b.dataset[k] : +b.dataset[k]; S.csDirty = true; S.csMsg = ''; renderCamSet(); }));
   $('csrec').onclick = () => { Z.record = Z.record === false; S.csDirty = true; S.csMsg = ''; renderCamSet(); };
   document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { Z.show[b.dataset.show] = !Z.show[b.dataset.show]; S.csDirty = true; S.csMsg = ''; renderCamSet(); });
+  $('csall').onchange = e => { S.csAll = e.target.checked; renderCamSet(); };
   $('cssave').onclick = async () => {
     if (S.zdraw) { S.csMsg = 'Finish or cancel the area you are drawing first.'; return renderCamSet(); }
     $('cssave').disabled = true;
     try {
-      const r = await fetch('/api/camsettings', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ camera:name, settings:Z }) });
+      const r = await fetch('/api/camsettings', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ camera:name, settings:Z, all:!!S.csAll }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || 'not saved');
-      S.zs = j; if (S.camsets) S.camsets.cameras[name] = j; S.csDirty = false;
-      S.csMsg = '✅ Saved. The timeline uses these right away, including recent events.';
+      S.zs = j; S.csDirty = false;
+      S.csMsg = S.csAll ? '✅ Saved for all cameras (each keeps its own zones). The timeline uses these right away.' : '✅ Saved. The timeline uses these right away, including recent events.';
+      if (S.csAll) { S.csAll = false; await loadCamSettings(); } else if (S.camsets) S.camsets.cameras[name] = j;
       load();
     } catch (e) { S.csMsg = 'Could not save: ' + e.message; }
     renderCamSet();

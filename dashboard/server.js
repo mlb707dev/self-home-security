@@ -155,7 +155,12 @@ const archive = require('./archive');
 const recorder = require('./recorder');
 const cloud = require('./cloud');
 // This computer's own recordings (motion / doorbell → clip), unless HOMECAM_RECORD=0.
-if (labeler && process.env.HOMECAM_LABELS !== 'readonly') recorder.start(live.connect, camsettings, labeler.addOwn);
+// Fast alerts come from the recorder: a doorbell press the instant it happens, and people or
+// animals from the live picture while the clip is still recording (see fastLook below).
+if (labeler && process.env.HOMECAM_LABELS !== 'readonly') recorder.start(live.connect, camsettings, labeler.addOwn, {
+  onDing: name => notify('doorbell', { title: '🔔 Doorbell', body: `Someone is at ${name}`, url: camUrl(name), tag: 'door' }, 'door|' + name, 20e3, name),
+  onFrame: (name, jpg, rec) => fastLook(name, jpg, rec),
+});
 // Copy downloaded clips to the external drive (if plugged in and set up) every 5 minutes.
 if (labeler) { const sweep = () => archive.sweep(labeler.clips(), labeler.cachedPath, labeler.thumbPath).catch(() => {}); setTimeout(sweep, 60e3); setInterval(sweep, 5 * 60e3); }
 
@@ -572,7 +577,9 @@ http.createServer(async (req, res) => {
         const names = knownNames(Object.keys(parse().cameras));
         if (typeof j.camera !== 'string' || !names.includes(j.camera)) return json(res, 400, { error: 'unknown camera' });
         const saved = camsettings.set(j.camera, j.settings);
-        console.log(new Date().toISOString(), 'camera settings saved for', j.camera, 'by', me.name);
+        // "Apply to all cameras": everything except zones (each camera's view is different)
+        if (j.all === true) for (const n of names) if (n !== j.camera) camsettings.set(n, { ...camsettings.clean(j.settings), zones: camsettings.get(n).zones });
+        console.log(new Date().toISOString(), 'camera settings saved for', j.all === true ? 'all cameras (from ' + j.camera + ')' : j.camera, 'by', me.name);
         json(res, 200, saved);
       } catch { json(res, 400, { error: 'bad json' }); }
     });
@@ -651,12 +658,33 @@ const pushContact = () => (selfDNS ? 'https://' + selfDNS : undefined);
 if (labeler && process.env.HOMECAM_LABELS !== 'readonly') cloud.start({ clips: labeler.clips, cachedPath: labeler.cachedPath },
   () => notify('around', { title: '☁️ Cloud backup is full', body: 'New clips are not being sent offsite. Open Customize to check.', url: '/#/customize', tag: 'cloudfull' }, 'cloudfull', 864e5));
 const NOTE = { started: Date.now(), seen: new Set(), cool: new Map(), aroundReady: false };
-function notify(kind, msg, coolKey, coolMs) {
+function notify(kind, msg, coolKey, coolMs, camera) {
   if (Date.now() - (NOTE.cool.get(coolKey) || 0) < coolMs) return;
   NOTE.cool.set(coolKey, Date.now());
-  push.send(kind, msg, pushContact())
+  push.send(kind, msg, pushContact(), undefined, camera)
     .then(r => { if (r.sent || r.errors.length || r.gone) console.log(new Date().toISOString(), 'push', kind, `${r.sent} sent`, r.gone ? r.gone + ' gone' : '', r.errors[0] || ''); })
     .catch(e => console.log(new Date().toISOString(), 'push failed', String(e.message || e).slice(0, 120)));
+}
+// Live-picture check: a person or animal seen in the camera's watched area (its zones and
+// sensitivity) alerts within seconds. Strong in one picture, or seen in two. Vehicles wait for
+// the full clip, because one picture can't tell a parked car from a moving one.
+const FAST = new Map();      // kind|camera -> last fast alert
+async function fastLook(name, jpg, rec) {
+  if (!push.count() || !labeler) return;
+  const cs = camsettings.get(name), opt = camsettings.options(cs);
+  const dets = await labeler.detectFrame(jpg).catch(() => null);
+  if (!dets) return;
+  rec.hits = rec.hits || {};
+  for (const kind of ['person', 'animal']) {
+    if (cs.show[kind] === false || (rec.alerted || {})[kind]) continue;
+    const best = Math.max(0, ...dets.filter(d => d.c === kind && d.s >= opt.min && opt.keep(d)).map(d => d.s));
+    if (!best) continue;
+    rec.hits[kind] = (rec.hits[kind] || 0) + 1;
+    if (best < opt.strong && rec.hits[kind] < 2) continue;
+    (rec.alerted = rec.alerted || {})[kind] = true;
+    FAST.set(kind + '|' + name, Date.now());
+    notify(kind, { title: `${NAMES[kind][0]} ${NAMES[kind][1]} at ${name}`, body: 'Now · tap to watch live', url: camUrl(name), tag: kind + '-' + name }, kind + '|' + name, 2 * 60e3, name);
+  }
 }
 const seenOnce = k => { if (NOTE.seen.has(k)) return false; NOTE.seen.add(k); if (NOTE.seen.size > 3000) NOTE.seen = new Set([...NOTE.seen].slice(-1500)); return true; };
 const camUrl = c => '/#/cam/' + encodeURIComponent(c);
@@ -666,9 +694,9 @@ setInterval(() => {
   for (const e of parse().events) {
     if (e.start < NOTE.started - 2e3 || Date.now() - e.start > 120e3) continue;
     if (e.type === 'doorbell' && seenOnce('d|' + e.camera + '|' + e.start))
-      notify('doorbell', { title: '🔔 Doorbell', body: `Someone is at ${e.camera}`, url: camUrl(e.camera), tag: 'door' }, 'door|' + e.camera, 20e3);
+      notify('doorbell', { title: '🔔 Doorbell', body: `Someone is at ${e.camera}`, url: camUrl(e.camera), tag: 'door' }, 'door|' + e.camera, 20e3, e.camera);
     if (e.type === 'motion' && camsettings.get(e.camera).show.motion && seenOnce('m|' + e.camera + '|' + e.start))
-      notify('motion', { title: '🏃 Motion', body: `Motion at ${e.camera}`, url: camUrl(e.camera), tag: 'motion' }, 'motion|' + e.camera, 5 * 60e3);
+      notify('motion', { title: '🏃 Motion', body: `Motion at ${e.camera}`, url: camUrl(e.camera), tag: 'motion' }, 'motion|' + e.camera, 5 * 60e3, e.camera);
   }
 }, 3000);
 // slower: people / vehicles / animals once a clip has been checked on this computer
@@ -679,6 +707,7 @@ setInterval(() => {
     if (e.start < NOTE.started - 60e3 || Date.now() - e.start > 20 * 60e3) continue;
     for (const k of Object.keys(e.labels || {})) {
       if (!NAMES[k] || !seenOnce(k + '|' + e.camera + '|' + e.start)) continue;
+      if (Date.now() - (FAST.get(k + '|' + e.camera) || 0) < 10 * 60e3) continue;   // already alerted from the live picture
       const mins = Math.round((Date.now() - e.start) / 60e3);
       notify(k, { title: `${NAMES[k][0]} ${NAMES[k][1]} at ${e.camera}`, body: mins >= 1 ? `${mins} min ago · tap to see the clip` : 'Just now · tap to see the clip', url: camUrl(e.camera), tag: k }, k + '|' + e.camera, 2 * 60e3);
     }

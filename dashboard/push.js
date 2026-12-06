@@ -35,7 +35,35 @@ function keys() {
 }
 
 function readSubs() { try { return JSON.parse(fs.readFileSync(SUBS, 'utf8')); } catch { return []; } }
-function cleanPrefs(p) { const out = {}; for (const k of KINDS) out[k] = p && typeof p[k] === 'boolean' ? p[k] : DEFAULT_PREFS[k]; return out; }
+// Each phone's own rules: kinds of alert, which cameras, quiet hours (only some kinds get through)
+// and a pause. Times are the home computer's local time.
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+function cleanPrefs(p) {
+  p = p || {};
+  const out = {};
+  for (const k of KINDS) out[k] = typeof p[k] === 'boolean' ? p[k] : DEFAULT_PREFS[k];
+  out.cams = {};
+  for (const [n, v] of Object.entries(p.cams && typeof p.cams === 'object' ? p.cams : {}).slice(0, 40)) if (v === false) out.cams[String(n).slice(0, 60)] = false;
+  const q = p.quiet && typeof p.quiet === 'object' ? p.quiet : {};
+  out.quiet = { on: q.on === true, from: HHMM.test(q.from) ? q.from : '22:00', to: HHMM.test(q.to) ? q.to : '07:00',
+    allow: (Array.isArray(q.allow) ? q.allow : ['doorbell', 'person', 'around']).filter(k => KINDS.includes(k)) };
+  out.pauseUntil = typeof p.pauseUntil === 'number' && p.pauseUntil > Date.now() ? Math.min(p.pauseUntil, Date.now() + 7 * 864e5) : 0;
+  return out;
+}
+const mins = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+function inQuiet(q, now) {
+  if (!q || !q.on) return false;
+  const d = new Date(now), t = d.getHours() * 60 + d.getMinutes(), a = mins(q.from), b = mins(q.to);
+  return a <= b ? t >= a && t < b : t >= a || t < b;     // e.g. 22:00 → 07:00 wraps past midnight
+}
+// Does this phone want this alert right now? (tests and "send a test" ignore the rules)
+function wants(prefs, kind, camera, now) {
+  if (!prefs || !prefs[kind]) return false;
+  if (kind !== 'around' && camera && prefs.cams && prefs.cams[camera] === false) return false;
+  if (prefs.pauseUntil && prefs.pauseUntil > now) return false;
+  if (inQuiet(prefs.quiet, now) && !prefs.quiet.allow.includes(kind)) return false;
+  return true;
+}
 function validSub(s) {
   try {
     const u = new URL(s.endpoint);
@@ -54,10 +82,10 @@ function subscribe(sub, prefs, who, ua) {
 }
 function update(endpoint, prefs) {
   const list = readSubs(), s = list.find(x => x.endpoint === endpoint); if (!s) return null;
-  s.prefs = cleanPrefs({ ...s.prefs, ...prefs }); writeSecret(SUBS, list); return s.prefs;
+  s.prefs = cleanPrefs({ ...cleanPrefs(s.prefs), ...prefs }); writeSecret(SUBS, list); return s.prefs;
 }
 function remove(endpoint) { writeSecret(SUBS, readSubs().filter(x => x.endpoint !== endpoint)); }
-function find(endpoint) { const s = readSubs().find(x => x.endpoint === endpoint); return s ? { prefs: s.prefs } : null; }
+function find(endpoint) { const s = readSubs().find(x => x.endpoint === endpoint); return s ? { prefs: cleanPrefs(s.prefs) } : null; }
 
 // RFC 8291 "aes128gcm" encryption of one message for one device.
 function encrypt(sub, payload) {
@@ -96,12 +124,13 @@ async function sendOne(sub, msg, contact) {
 }
 
 // Send to every device that wants this kind of message. Devices the push service says are gone are forgotten.
-async function send(kind, msg, contact, onlyEndpoint) {
-  const list = readSubs().filter(s => onlyEndpoint ? s.endpoint === onlyEndpoint : s.prefs && s.prefs[kind]);
+async function send(kind, msg, contact, onlyEndpoint, camera) {
+  const now = Date.now();
+  const list = readSubs().filter(s => onlyEndpoint ? s.endpoint === onlyEndpoint : wants(cleanPrefs(s.prefs), kind, camera, now));
   const gone = [], errors = [];
   await Promise.all(list.map(s => sendOne(s, msg, contact).then(r => { if (r === 'gone') gone.push(s.endpoint); }).catch(e => errors.push(e.message))));
   if (gone.length) writeSecret(SUBS, readSubs().filter(s => !gone.includes(s.endpoint)));
   return { sent: list.length - gone.length - errors.length, gone: gone.length, errors };
 }
 
-module.exports = { publicKey: () => keys().pubB64, subscribe, update, remove, find, send, count: () => readSubs().length, KINDS, DEFAULT_PREFS, encrypt, vapidHeader };
+module.exports = { wants, cleanPrefs, publicKey: () => keys().pubB64, subscribe, update, remove, find, send, count: () => readSubs().length, KINDS, DEFAULT_PREFS, encrypt, vapidHeader };

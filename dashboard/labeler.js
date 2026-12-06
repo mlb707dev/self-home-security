@@ -282,6 +282,8 @@ function relabel(r, opt) {
 }
 
 module.exports = {
-  start, stream, relabel, clips: () => store, cachedPath: cached, addOwn, thumbPath: id => path.join(THUMBS, id + '.jpg'),
+  start, stream, relabel,
+  // detections in one picture (for fast alerts while a recording is still running)
+  detectFrame: async jpg => { const c = await connectFn(), det = await findDetector(c); return det ? detect(c, det, jpg) : null; }, clips: () => store, cachedPath: cached, addOwn, thumbPath: id => path.join(THUMBS, id + '.jpg'),
   status: () => ({ lastRun, lastError, clips: Object.keys(store).length, labelQueue: labelQueue.length, cached: fs.readdirSync(CACHE).length, hot: [...hot.entries()].filter(([, t]) => t > Date.now()).map(([n]) => n) }),
 };

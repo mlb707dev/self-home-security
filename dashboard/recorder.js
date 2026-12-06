@@ -17,7 +17,8 @@ const MAX = 5 * 60e3;              // longest single recording
 const MIN_BYTES = 60e3;            // anything smaller never got real video
 const DOORBELL_AFTER = 30;         // seconds kept after a doorbell press, at least
 
-let connectFn = null, camsettings = null, onClip = null, attachedTo = null;
+let connectFn = null, camsettings = null, onClip = null, hooks = {}, attachedTo = null;
+const FRAME_SECS = 30;            // look at a picture every second for this long, for fast person alerts
 let lastError = null, made = 0, lastClip = null;
 const active = new Map();          // camera id -> recording
 const listeners = [];
@@ -58,12 +59,15 @@ async function begin(dev, kind) {
       '-c:v', process.env.HOMECAM_LIVE_ENCODER || 'h264_videotoolbox', '-b:v', process.env.HOMECAM_RECORD_BITRATE || '3000k',
       '-g', '50', '-bf', '0', '-profile:v', 'main',
       '-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-ar', '48000',
-      '-movflags', '+faststart', '-t', String(MAX / 1000), '-y', rec.file];
+      '-movflags', '+faststart', '-t', String(MAX / 1000), '-y', rec.file,
+      // second output: one small picture a second, overwritten, for fast alerts (see watchFrames)
+      '-map', '0:v:0', '-vf', 'fps=1,scale=640:-2', '-q:v', '5', '-update', '1', '-t', String(FRAME_SECS), '-y', rec.file.replace(/\.mp4$/, '-live.jpg')];
     const proc = spawn(ffmpeg, args, { stdio: ['pipe', 'ignore', 'pipe'] });
     rec.proc = proc;
     let err = ''; proc.stderr.on('data', d => { err = (err + d).slice(-300); });
     const watch = setInterval(() => { try { if (!rec.firstData && fs.statSync(rec.file).size > 0) rec.firstData = Date.now(); } catch {} }, 250);
-    proc.on('exit', () => { clearInterval(watch); rec.err = err; finish(rec).catch(e => { lastError = String(e.message || e); }); });
+    watchFrames(rec);
+    proc.on('exit', () => { clearInterval(watch); fs.rmSync(rec.file.replace(/\.mp4$/, '-live.jpg'), { force: true }); rec.err = err; finish(rec).catch(e => { lastError = String(e.message || e); }); });
   } catch (e) {
     active.delete(id); lastError = `${name}: ${String(e.message || e).slice(0, 160)}`;
   }
@@ -79,6 +83,22 @@ setInterval(() => {
     if (!rec.motion && Date.now() > rec.until && Date.now() > minEnd) { rec.stopping = true; try { rec.proc.stdin.write('q'); } catch {} setTimeout(() => { try { rec.proc.kill('SIGKILL'); } catch {} }, 10e3); }
   }
 }, 1000);
+
+// Hands each new picture to hooks.onFrame (one at a time) for the first FRAME_SECS of video.
+function watchFrames(rec) {
+  if (!hooks.onFrame) return;
+  const f = rec.file.replace(/\.mp4$/, '-live.jpg');
+  let last = 0, busy = false;
+  const t = setInterval(async () => {
+    if (!active.has(rec.id) || (rec.firstData && Date.now() - rec.firstData > (FRAME_SECS + 2) * 1000)) return clearInterval(t);
+    if (busy) return;
+    let m = 0; try { m = fs.statSync(f).mtimeMs; } catch { return; }
+    if (m === last) return;
+    last = m; busy = true;
+    try { const jpg = fs.readFileSync(f); if (jpg.length > 1000) await hooks.onFrame(rec.name, jpg, rec); } catch {}
+    busy = false;
+  }, 500);
+}
 
 async function finish(rec) {
   active.delete(rec.id);
@@ -108,13 +128,13 @@ async function attach() {
       if (data) { if (rec) rec.motion = true; begin(dev, 'motion'); }
       else if (rec) { rec.motion = false; rec.until = Math.max(rec.until, Date.now() + afterSecs(dev.name) * 1000); }
     }));
-    if ((dev.interfaces || []).includes('BinarySensor')) listeners.push(sm.listenDevice(id, 'BinarySensor', (src, details, data) => { if (data) begin(dev, 'ding'); }));
+    if ((dev.interfaces || []).includes('BinarySensor')) listeners.push(sm.listenDevice(id, 'BinarySensor', (src, details, data) => { if (!data) return; if (hooks.onDing) hooks.onDing(dev.name); begin(dev, 'ding'); }));
   }
 }
 
-function start(connect, settings, clipHandler) {
+function start(connect, settings, clipHandler, eventHooks) {
   if (process.env.HOMECAM_RECORD === '0') return;
-  connectFn = connect; camsettings = settings; onClip = clipHandler;
+  connectFn = connect; camsettings = settings; onClip = clipHandler; hooks = eventHooks || {};
   attach(); setInterval(attach, 60e3);
 }
 
