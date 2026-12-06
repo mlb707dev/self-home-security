@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+// Watchdog: runs every minute (launchd), separate from the dashboard, so it keeps working when
+// the dashboard itself is down. It repairs what it can and tells the owner's phones what it can't.
+//  - dashboard not answering three checks in a row -> restarted
+//  - camera hub (Scrypted) not answering three checks in a row -> restarted
+//  - a camera offline, a battery running low, the archive drive unplugged, the offsite backup
+//    failing, no events from any camera for half a day, the disk nearly full -> a notification,
+//    and another when it is back to normal
+// Urgent problems are sent at any hour; routine ones (a low battery) wait for the daytime.
+// An optional heartbeat address in ~/homecam/watchdog.json ("heartbeatUrl") is called each
+// minute while all is well, so an outside service can alert if this computer goes quiet.
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const https = require('https');
+const { spawnSync } = require('child_process');
+
+const HOME = os.homedir(), DIR = path.join(HOME, 'homecam');
+const STATE = path.join(DIR, 'watchdog-state.json'), CONF = path.join(DIR, 'watchdog.json');
+const LOG = path.join(DIR, 'watchdog.log');
+const PORT = +(process.env.HOMECAM_DASH_PORT || 8090);
+const uid = process.getuid();
+const log = m => fs.appendFileSync(LOG, `${new Date().toISOString()} ${m}\n`);
+const conf = (() => { try { return JSON.parse(fs.readFileSync(CONF, 'utf8')); } catch { return {}; } })();
+let st = {}; try { st = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch {}
+st.fails = st.fails || {}; st.open = st.open || {};
+
+function get(url, insecure) {
+  return new Promise(resolve => {
+    const mod = url.startsWith('https') ? https : http;
+    const r = mod.get(url, { timeout: 8000, rejectUnauthorized: !insecure }, res => {
+      let b = ''; res.on('data', d => { if (b.length < 2e5) b += d; }); res.on('end', () => resolve({ status: res.statusCode, body: b }));
+    });
+    r.on('timeout', () => r.destroy()); r.on('error', () => resolve(null));
+  });
+}
+const kick = label => { const r = spawnSync('launchctl', ['kickstart', '-k', `gui/${uid}/${label}`]); log(`restarted ${label} (exit ${r.status})`); };
+
+async function notify(title, body, urgent) {
+  const hour = new Date().getHours();
+  if (!urgent && (hour < 8 || hour >= 21)) return false;   // routine news waits for the daytime
+  try {
+    const push = require(path.join(DIR, 'dashboard', 'push.js'));
+    const r = await push.send('system', { title, body, url: '/', tag: 'system', urgency: urgent ? 'high' : 'normal' }, st.contact);
+    log(`notified "${title}" (${r.sent} sent)`);
+    return true;
+  } catch (e) { log('notify failed ' + e.message); return false; }
+}
+// A problem is reported once when it starts and once when it clears.
+async function problem(key, on, title, body, urgent, okTitle) {
+  const was = st.open[key];
+  if (on && !was) { if (await notify(title, body, urgent)) st.open[key] = Date.now(); }
+  else if (!on && was) { delete st.open[key]; await notify(okTitle || '✅ Back to normal', title.replace(/^\S+\s/, '') + ' is resolved.', urgent); }
+}
+
+(async () => {
+  // 1. the dashboard
+  const dash = await get(`http://127.0.0.1:${PORT}/health`);
+  st.fails.dash = dash && dash.status === 200 ? 0 : (st.fails.dash || 0) + 1;
+  if (st.fails.dash === 3) kick('app.homecam.dashboard');
+  await problem('dash', st.fails.dash >= 3, '🛠️ Home security app is not responding', 'It was restarted automatically. Cameras keep recording through the camera hub.', true);
+
+  // 2. the camera hub
+  const hub = await get('https://127.0.0.1:10443/', true);
+  st.fails.hub = hub ? 0 : (st.fails.hub || 0) + 1;
+  if (st.fails.hub === 3) kick('app.scrypted.server');
+  await problem('hub', st.fails.hub >= 3, '🛠️ Camera hub is not responding', 'It was restarted automatically. Alerts and recordings pause until it is back.', true);
+
+  // 3. everything the dashboard can see
+  let h = null; try { h = dash && JSON.parse(dash.body); } catch {}
+  if (h) {
+    if (h.contact) st.contact = h.contact;
+    const now = Date.now();
+    for (const d of h.cameras || []) {
+      st.offSince = st.offSince || {};
+      if (d.online === false) st.offSince[d.name] = st.offSince[d.name] || now; else delete st.offSince[d.name];
+      await problem('off|' + d.name, d.online === false && now - st.offSince[d.name] > 10 * 60e3, `📷 ${d.name} is offline`, 'It has not been reachable for 10 minutes. Check its power or Wi-Fi.', true);
+      if (d.battery != null) await problem('batt|' + d.name, d.battery <= 20, `🔋 ${d.name} battery at ${d.battery}%`, d.battery <= 5 ? 'It will stop recording soon. Charge it today.' : 'Charge it in the next few days.', false, '🔋 Charged');
+    }
+    if (h.drive && h.drive.configured) {
+      st.driveOff = h.drive.connected ? 0 : st.driveOff || now;
+      await problem('drive', !!st.driveOff && now - st.driveOff > 10 * 60e3, '💾 Recording drive is unplugged', 'Clips are kept on the computer and in the cloud until it is back.', true);
+    }
+    if (h.cloud && h.cloud.configured) {
+      st.cloudErr = h.cloud.lastError ? st.cloudErr || now : 0;
+      await problem('cloud', !!st.cloudErr && now - st.cloudErr > 30 * 60e3, '☁️ Offsite backup is failing', String(h.cloud.lastError || '').slice(0, 140), false);
+    }
+    await problem('quiet', h.lastEvent && now - h.lastEvent > 12 * 36e5, '🛠️ No camera events for 12 hours', 'The link to the cameras may be down. Open the app to check the cameras are live.', true);
+    await problem('disk', h.diskFreeGB != null && h.diskFreeGB < 5, `💽 Computer disk nearly full (${h.diskFreeGB} GB free)`, 'Old clips are trimmed automatically; if this persists, check the archive drive.', true);
+  }
+
+  // 4. outside heartbeat: only while everything is healthy
+  if (conf.heartbeatUrl && /^https:\/\//.test(conf.heartbeatUrl) && h && !Object.keys(st.open).length) await get(conf.heartbeatUrl);
+
+  fs.writeFileSync(STATE, JSON.stringify(st));
+})().catch(e => log('error ' + (e.stack || e)));

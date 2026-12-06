@@ -780,10 +780,10 @@ function wireAroundSetup(A) {
 // ---- lock-screen notifications (Web Push) ----
 // One line for troubleshooting: how this app was opened and what the phone reports.
 const pushDiag = P => { const ios = (navigator.userAgent.match(/OS (\d+[_\d]*) like Mac/) || [])[1]; return `<small style="display:block;margin-top:8px;opacity:.75">Details: permission ${esc(String(P.permission || 'unknown'))} · ${isStandalone() ? 'opened from the Home Screen icon' : 'opened in the browser'}${ios ? ' · iOS ' + esc(ios.replace(/_/g, '.')) : ''}${P.noWorker ? ' · notification helper did not start' : ''}</small>`; };
-const PUSH_SHORT = { doorbell:'🔔 Doorbell', person:'👤 People', vehicle:'🚗 Vehicles', animal:'🐾 Animals', motion:'🏃 Motion', around:'🏘️ Local alerts' };
+const PUSH_SHORT = { doorbell:'🔔 Doorbell', person:'👤 People', vehicle:'🚗 Vehicles', animal:'🐾 Animals', motion:'🏃 Motion', around:'🏘️ Local alerts', system:'🛠️ System' };
 const fmtHM = hm => { const [h, m] = hm.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return fmtTime(d.getTime()); };
 const PUSH_KINDS = [['doorbell', '🔔 Doorbell presses'], ['person', '👤 People'], ['vehicle', '🚗 Moving vehicles'], ['animal', '🐾 Animals'],
-  ['motion', '🏃 Any motion', 'Can be a lot. Follows each camera\'s "plain motion" setting.'], ['around', '🏘️ Local safety', 'Break-ins, theft, suspicious activity and other danger nearby, plus severe weather. Lost-pet and everyday posts stay in Around you.']];
+  ['motion', '🏃 Any motion', 'Can be a lot. Follows each camera\'s "plain motion" setting.'], ['around', '🏘️ Local safety', 'Break-ins, theft, suspicious activity and other danger nearby, plus severe weather. Lost-pet and everyday posts stay in Around you.'], ['system', '🛠️ System health', 'A camera offline or low on battery, the drive unplugged, a backup failing, or anything restarted on its own.']];
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const pushPost = async (what, body) => { const r = await fetch('/api/push/' + what, { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || (j.errors && j.errors[0]) || 'failed'); return j; };

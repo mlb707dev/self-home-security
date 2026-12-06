@@ -9,7 +9,7 @@ cp "$REPO/scripts/event-watch.sh" "$HOME/homecam/event-watch.sh"
 cp "$REPO/scripts/autodeploy.js" "$HOME/homecam/autodeploy.js"
 mkdir -p "$HOME/homecam/dashboard" && cp "$REPO/dashboard/server.js" "$REPO/dashboard/snapshots.js" "$REPO/dashboard/index.html" "$HOME/homecam/dashboard/"
 (cd "$HOME/homecam/dashboard" && [ -d node_modules/@scrypted/client ] || PATH="$HOME/homecam/node/bin:$PATH" npm install --no-audit --no-fund --no-save @scrypted/client >/dev/null)
-for name in app.scrypted.server app.homecam.eventwatch app.homecam.dashboard app.homecam.autodeploy; do
+for name in app.scrypted.server app.homecam.eventwatch app.homecam.dashboard app.homecam.autodeploy app.homecam.watchdog; do
   dst="$HOME/Library/LaunchAgents/$name.plist"
   sed "s#__HOME__#$HOME#g" "$REPO/launchd/$name.plist" > "$dst"
   plutil -lint "$dst" >/dev/null

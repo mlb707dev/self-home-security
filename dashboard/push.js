@@ -11,8 +11,8 @@ const path = require('path');
 const DIR = process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam');
 const KEYFILE = path.join(DIR, 'push-vapid.json');
 const SUBS = path.join(DIR, 'push-subs.json');
-const KINDS = ['doorbell', 'person', 'vehicle', 'animal', 'motion', 'around'];
-const DEFAULT_PREFS = { doorbell: true, person: true, vehicle: false, animal: false, motion: false, around: true };
+const KINDS = ['doorbell', 'person', 'vehicle', 'animal', 'motion', 'around', 'system'];
+const DEFAULT_PREFS = { doorbell: true, person: true, vehicle: false, animal: false, motion: false, around: true, system: true };
 // Only real push services: a subscription can never make this computer call anywhere else.
 const PUSH_HOSTS = /(^|\.)(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/;
 
@@ -61,7 +61,8 @@ function wants(prefs, kind, camera, now) {
   if (!prefs || !prefs[kind]) return false;
   if (kind !== 'around' && camera && prefs.cams && prefs.cams[camera] === false) return false;
   if (prefs.pauseUntil && prefs.pauseUntil > now) return false;
-  if (inQuiet(prefs.quiet, now) && !prefs.quiet.allow.includes(kind)) return false;
+  // system health: the watchdog itself holds routine news until the daytime, so quiet hours don't apply
+  if (kind !== 'system' && inQuiet(prefs.quiet, now) && !prefs.quiet.allow.includes(kind)) return false;
   return true;
 }
 function validSub(s) {

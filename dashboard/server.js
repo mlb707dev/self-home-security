@@ -326,6 +326,17 @@ http.createServer(async (req, res) => {
     res.writeHead(303, { location: '/', 'set-cookie': `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000` });
     return res.end();
   }
+  // Health report for the watchdog on this same computer only (never over the network: requests
+  // through the private-network proxy carry forwarding headers and are refused).
+  if (url.pathname === '/health') {
+    const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+    if (!['127.0.0.1', '::1'].includes(ip) || req.headers['x-forwarded-for'] || req.headers['tailscale-user-login']) { res.writeHead(404); return res.end(); }
+    let cameras = []; try { cameras = live ? (await live.devices()).map(d => ({ name: d.name, online: d.online, battery: d.battery })) : []; } catch {}
+    let diskFreeGB = null; try { const s = fs.statfsSync(HOME); diskFreeGB = +(s.bavail * s.bsize / 1e9).toFixed(1); } catch {}
+    const evs = merged().events;
+    return json(res, 200, { ok: true, contact: pushContact() || null, cameras, drive: archive.status(), cloud: cloud.status(),
+      recorder: recorder.status(), lastEvent: evs.length ? Math.max(...evs.map(e => e.start)) : null, diskFreeGB });
+  }
   if (url.pathname === '/pair') {
     const now = Date.now();
     failures = failures.filter(t => now - t < 60000);
