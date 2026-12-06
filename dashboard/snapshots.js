@@ -1,6 +1,7 @@
 // Optional Scrypted link for camera snapshots. Needs a Scrypted user for the dashboard:
 // username in HOMECAM_SCRYPTED_USER (default "dashboard"), password in ~/homecam/.dashboard-cred.
-// Snapshots are cached so battery cameras are not woken more than once a minute.
+// Snapshots refresh every 15 seconds for wired cameras and every 30 for battery cameras, so the
+// home screen stays close to live without wearing batteries down.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -8,7 +9,9 @@ const path = require('path');
 const USER = process.env.HOMECAM_SCRYPTED_USER || 'dashboard';
 const CRED = process.env.HOMECAM_SCRYPTED_CRED || path.join(os.homedir(), 'homecam', '.dashboard-cred');
 const BASE = process.env.HOMECAM_SCRYPTED_URL || 'https://127.0.0.1:10443';
-const TTL = +(process.env.HOMECAM_SNAPSHOT_TTL || 60) * 1000;
+const TTL = +(process.env.HOMECAM_SNAPSHOT_TTL || 15) * 1000;
+const BATTERY_TTL = +(process.env.HOMECAM_SNAPSHOT_BATTERY_TTL || 30) * 1000;
+const ttlFor = id => { try { const s = client && client.systemManager.getSystemState()[id]; return s && typeof s.batteryLevel?.value === 'number' ? BATTERY_TTL : TTL; } catch { return TTL; } };
 
 let client = null, connecting = null, lastError = null;
 const cache = new Map();   // id -> { at, buf }
@@ -59,7 +62,7 @@ const failed = new Map();   // id -> time of last failed picture
 // fresh: someone pulled down to refresh, so a picture older than 10 seconds is retaken.
 async function snapshot(id, fresh) {
   const hit = cache.get(id);
-  if (hit && Date.now() - hit.at < (fresh ? 10e3 : TTL)) return hit.buf;
+  if (hit && Date.now() - hit.at < (fresh ? 10e3 : ttlFor(id))) return hit.buf;
   if (inflight.has(id)) return inflight.get(id);
   // A camera that just failed (flat battery, offline) is left alone for 10 minutes: otherwise
   // each failed picture makes the camera service try to wake it with a live view.

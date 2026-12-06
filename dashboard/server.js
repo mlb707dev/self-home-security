@@ -158,7 +158,7 @@ const cloud = require('./cloud');
 // Fast alerts come from the recorder: a doorbell press the instant it happens, and people or
 // animals from the live picture while the clip is still recording (see fastLook below).
 if (labeler && process.env.HOMECAM_LABELS !== 'readonly') recorder.start(live.connect, camsettings, labeler.addOwn, {
-  onDing: name => notify('doorbell', { title: '🔔 Doorbell', body: `Someone is at ${name}`, url: camUrl(name), tag: 'door' }, 'door|' + name, 20e3, name),
+  onDing: name => (warmCamera(name, 60e3), notify('doorbell', { title: '🔔 Doorbell', body: `Someone is at ${name}`, url: camUrl(name), tag: 'door' }, 'door|' + name, 20e3, name)),
   onFrame: (name, jpg, rec) => fastLook(name, jpg, rec),
 });
 // Copy downloaded clips to the external drive (if plugged in and set up) every 5 minutes.
@@ -429,6 +429,8 @@ http.createServer(async (req, res) => {
       return fs.createReadStream(st.file, { start, end }).pipe(res);
     } catch (e) { res.writeHead(502); return res.end('clip unavailable'); }
   }
+  const lw = /^\/api\/live\/warm\/([\w-]{1,40})$/.exec(url.pathname);
+  if (lw && req.method === 'POST') return json(res, 200, { warming: await warmCamera(lw[1], 15e3) });
   const lf = /^\/live\/([\w-]{1,40})\/stream\.mp4$/.exec(url.pathname);
   if (lf && livestream) {
     try { return await livestream.pipe(live.connect, lf[1], res, err => { if (err) console.log(new Date().toISOString(), 'live-direct', lf[1], err.slice(0, 200)); }); }
@@ -701,6 +703,15 @@ function notify(kind, msg, coolKey, coolMs, camera, extra) {
     .then(r => { if (r.sent) logAlert({ ...n.a, sent: r.sent }); if (r.sent || r.errors.length || r.gone) console.log(new Date().toISOString(), 'push', kind, `${r.sent} sent`, r.gone ? r.gone + ' gone' : '', r.errors[0] || ''); })
     .catch(e => console.log(new Date().toISOString(), 'push failed', String(e.message || e).slice(0, 120)));
 }
+// Start waking a camera before the viewer arrives (see livestream.js). Battery cameras that
+// are low are left asleep: a few seconds' wait is better than a flat camera.
+async function warmCamera(by, ms) {
+  if (!livestream || !live) return false;
+  const d = (await live.devices().catch(() => [])).find(x => x.id === by || x.name === by);
+  if (!d || d.online === false || (d.battery != null && d.battery < 30)) return false;
+  livestream.warm(live.connect, d.id, ms).catch(e => console.log(new Date().toISOString(), 'live-warm', d.name, String(e.message || e).slice(0, 120)));
+  return true;
+}
 // Live-picture check: a person or animal seen in the camera's watched area (its zones and
 // sensitivity) alerts within seconds. Strong in one picture, or seen in two. Vehicles wait for
 // the full clip, because one picture can't tell a parked car from a moving one.
@@ -719,6 +730,7 @@ async function fastLook(name, jpg, rec) {
     if (best < opt.strong && rec.hits[kind] < 2) continue;
     (rec.alerted = rec.alerted || {})[kind] = true;
     FAST.set(kind + '|' + name, Date.now());
+    if (kind === 'person') warmCamera(name, 60e3);   // a tap on the alert lands on a picture already moving
     notify(kind, { title: `${NAMES[kind][0]} ${NAMES[kind][1]} at ${name}`, body: 'Now · tap to watch live', url: camUrl(name), tag: kind + '-' + name }, kind + '|' + name, 2 * 60e3, name);
   }
 }

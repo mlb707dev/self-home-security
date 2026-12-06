@@ -395,9 +395,23 @@ function filtered(cam) {
       : e.camera.toLowerCase().includes(q) || dayLabel(e.start).toLowerCase().includes(q) || new Date(e.start).toLocaleDateString().includes(q)));
 }
 
+// Suggested searches, built from this home's own cameras and footage: a suggestion appears
+// only when it would find something, so none of them comes up empty.
+function searchHints() {
+  if (S.hints && Date.now() - S.hints.at < 60e3) return S.hints.list;
+  const evs = (S.events && S.events.events) || [], week = Date.now() - 7 * 864e5;
+  const top = pick => { const n = {}; evs.filter(e => e.start > week && pick(e)).forEach(e => { n[e.camera] = (n[e.camera] || 0) + 1; }); return Object.keys(n).sort((x, y) => n[y] - n[x])[0]; };
+  const carCam = top(e => e.labels && e.labels.vehicle), busy = top(() => true);
+  const cands = ['people last 24 hrs', 'doorbell today', 'people last night', carCam && `cars at ${carCam} past week`, 'animals past week', 'doorbell past week', busy && `${busy} yesterday`].filter(Boolean);
+  const keep = S.q, out = [];
+  for (const c of cands) { S.q = c; if (filtered().length) out.push(c); if (out.length === 4) break; }
+  S.q = keep; S.parsed = null;
+  S.hints = { at: Date.now(), list: out };
+  return out;
+}
 function querySummary(n) {
   const P = S.parsed;
-  if (!S.q.trim()) return `<div class="hints">${['deliveries recently', 'people last 24 hrs', 'cars in driveway today', 'animals at night', 'garage yesterday'].map(h => `<button class="chip" data-hint="${h}">${h}</button>`).join('')}</div>`;
+  if (!S.q.trim()) return `<div class="hints">${searchHints().map(h => `<button class="chip" data-hint="${esc(h)}">${esc(h)}</button>`).join('')}</div>`;
   if (!P || !P.any) return `<div class="qsum"><b>${n}</b> matching · <button class="camchip" id="qclear">Clear</button></div>`;
   const what = P.delivery ? 'deliveries (person or doorbell at the door)' : P.label ? { person:'people', vehicle:'moving vehicles', animal:'animals' }[P.label] : P.type === 'doorbell' ? 'doorbell presses' : P.type ? 'motion' : 'all events';
   const parts = [what, P.cams.join(', ') || 'all cameras', ...P.labels];
@@ -1263,6 +1277,16 @@ function paintLiveBtn(on) {
   const b = $('golive'); if (!b) return;
   b.textContent = on ? '■ Stop live' : '▶ Go live'; b.classList.toggle('stop', on);
 }
+// Wakes a camera the moment a finger touches it, a few hundred milliseconds before the tap
+// lands; the stream is then already on its way when the camera screen opens.
+const warmedAt = new Map();
+function warmLive(nameOrId) {
+  const d = (S.devices || []).find(x => x.name === nameOrId || x.id === nameOrId);
+  if (!d || !d.id || d.online === false || (d.battery != null && d.battery < 30)) return;
+  if (Date.now() - (warmedAt.get(d.id) || 0) < 10e3) return;
+  warmedAt.set(d.id, Date.now());
+  fetch('/api/live/warm/' + encodeURIComponent(d.id), { method:'POST', keepalive:true }).catch(() => {});
+}
 async function startLive(id) {
   const hero = document.querySelector('.hero'); if (!hero) return;
   if (S.liveOn === id && $('livevid')) return;
@@ -1372,7 +1396,7 @@ function wire() {
     if (set) openClip(set[0], set, b.dataset.clip); else go(b.dataset.cam);
   });
 
-  document.querySelectorAll('.tile[data-cam]').forEach(el => el.onclick = () => go(el.dataset.cam));
+  document.querySelectorAll('.tile[data-cam]').forEach(el => { el.onpointerdown = () => warmLive(el.dataset.cam); el.onclick = () => go(el.dataset.cam); });
   document.querySelectorAll('.ev[data-cam]').forEach(el => el.onclick = () => {
     const e = el.dataset.clip && (S.events.events || []).find(x => x.clip === el.dataset.clip);
     if (e) openClip(e, S.rowSets && S.rowSets[e.clip]); else if (!route()) go(el.dataset.cam);
@@ -1382,7 +1406,7 @@ function wire() {
   if (q) q.oninput = e => { S.q = e.target.value; S.shown = 60; const pos = e.target.selectionStart; render(); const n = $('q'); n.focus(); n.setSelectionRange(pos, pos); };
   const m = $('more'); if (m) m.onclick = () => { S.shown += 60; render(); };
   const b = $('back'); if (b) b.onclick = () => { stopTalk(); stopLiveStream(); S.liveOn = null; S.liveOff = null; go(null); };
-  const gl = $('golive'); if (gl) gl.onclick = () => startLive(gl.dataset.id);
+  const gl = $('golive'); if (gl) { gl.onpointerdown = () => warmLive(gl.dataset.id); gl.onclick = () => startLive(gl.dataset.id); }
   const tb = $('talkbtn'); if (tb) tb.onclick = () => T.on ? stopTalk() : startTalk(tb.dataset.id);
   const cs = $('camset'); if (cs) cs.onclick = () => openCamSettings(cs.dataset.cam);
   wireAroundRow();
@@ -1459,11 +1483,23 @@ function hashView() {
 }
 $('home').onclick = goHome; $('home').onkeydown = e => { if (e.key === 'Enter') goHome(); };
 window.addEventListener("hashchange", () => { if (hashView()) return; stopTalk(); stopLiveStream(); S.edit = false; S.view = null; S.liveOn = null; S.liveOff = null; S.shown = 60; S.type = 'all'; window.scrollTo(0, 0); S.snapAt = Date.now(); restart(); });
+// Semi-live pictures: while the app is open, each camera's picture is refreshed every 15
+// seconds (battery cameras every 30, decided on the home computer). The new picture loads in
+// the background and swaps in only once it has arrived, so nothing flickers.
+function refreshPictures() {
+  if (editing() || S.view || S.liveOn) return;
+  S.snapAt = Date.now();
+  document.querySelectorAll('.tile img, .hero img').forEach(img => {
+    if (!/\/snap\//.test(img.src)) return;
+    const next = img.src.replace(/([?&])t=\d+/, '$1t=' + S.snapAt).replace(/&fresh=1/, '');
+    const pre = new Image(); pre.onload = () => { img.src = next; }; pre.src = next;
+  });
+}
 let t1, t2;
 function start() {
   load();
   t1 = setInterval(load, 10000);
-  t2 = setInterval(() => { S.snapAt = Date.now(); if ((!document.activeElement || document.activeElement.id !== 'q') && !editing() && !S.view && !S.liveOn) render(); }, route() ? 30000 : 60000);
+  t2 = setInterval(refreshPictures, 15000);
 }
 function stop() { clearInterval(t1); clearInterval(t2); }
 function restart() { stop(); render(); start(); }

@@ -65,9 +65,50 @@ async function file(connect, id, name) {
 
 // Low-latency path: fragmented MP4 straight from ffmpeg to the page as it arrives
 // (~200 ms fragments). The page plays it with Media Source Extensions; well under a
-// second behind the camera once the camera is awake. Stops when the viewer disconnects.
-const direct = new Set();
-async function pipe(connect, id, res, onEnd) {
+// second behind the camera once the camera is awake.
+// Waking a cloud camera takes several seconds, almost all of it on the maker's side, so a
+// stream can be started a little early ("warm": a finger on the camera's tile, an alert for
+// that camera) and lingers briefly after the viewer leaves. A viewer who arrives while it is
+// warm gets the picture at once: the stream header, then everything since the last keyframe.
+const LINGER = 20e3;
+const pool = new Map();   // id -> { proc, init, gop, viewers:Set, until, started }
+
+// Splits ffmpeg's output into MP4 boxes; remembers the header (ftyp+moov) and the fragments
+// since the last keyframe, so a late viewer can start cleanly.
+function boxReader(s) {
+  let buf = Buffer.alloc(0), pending = [];
+  return chunk => {
+    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+    while (buf.length >= 8) {
+      const size = buf.readUInt32BE(0); if (size < 8 || buf.length < size) break;
+      const type = buf.toString('latin1', 4, 8), box = buf.subarray(0, size); buf = buf.subarray(size);
+      if (type === 'ftyp' || type === 'moov') { s.init = Buffer.concat([s.init || Buffer.alloc(0), box]); s.emit(box); continue; }
+      pending.push(box);
+      if (type === 'mdat') { const frag = Buffer.concat(pending); pending = []; if (keyFragment(frag)) s.gop = [frag]; else s.gop.push(frag); if (s.gop.length > 80) s.gop = s.gop.slice(-80); s.emit(frag); }
+    }
+  };
+}
+// True when the fragment's video track starts on a keyframe (sample_is_non_sync_sample clear).
+function keyFragment(frag) {
+  const moof = frag.readUInt32BE(0);
+  for (let p = 8; p + 8 <= moof;) {
+    const size = frag.readUInt32BE(p), type = frag.toString('latin1', p + 4, p + 8);
+    if (type === 'traf') {
+      let track = 0, def = null, first = null;
+      for (let q = p + 8; q + 8 <= p + size;) {
+        const bs = frag.readUInt32BE(q), bt = frag.toString('latin1', q + 4, q + 8), fl = frag.readUInt32BE(q + 8) & 0xffffff;
+        if (bt === 'tfhd') { track = frag.readUInt32BE(q + 12); let o = q + 16; if (fl & 1) o += 8; if (fl & 2) o += 4; if (fl & 8) o += 4; if (fl & 0x10) o += 4; if (fl & 0x20) def = frag.readUInt32BE(o); }
+        if (bt === 'trun') { let o = q + 16; if (fl & 1) o += 4; if (fl & 4) first = frag.readUInt32BE(o); else if (fl & 0x400) { o += (fl & 4 ? 4 : 0) + (fl & 0x100 ? 4 : 0) + (fl & 0x200 ? 4 : 0); first = frag.readUInt32BE(o); } }
+        if (bs < 8) break; q += bs;
+      }
+      if (track === 1) { const f = first != null ? first : def; return f != null && !(f & 0x10000); }
+    }
+    if (size < 8) break; p += size;
+  }
+  return false;
+}
+
+async function open(connect, id) {
   const c = await connect();
   const dev = c.systemManager.getDeviceById(id);
   if (!dev || !(dev.interfaces || []).includes('VideoCamera')) throw new Error('not a camera');
@@ -87,18 +128,45 @@ async function pipe(connect, id, res, onEnd) {
     '-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-ar', '48000',
     '-f', 'mp4', '-movflags', 'empty_moov+default_base_moof+frag_keyframe', '-frag_duration', '200000', '-flush_packets', '1', 'pipe:1'];
   const proc = spawn(ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-  direct.add(proc);
-  let err = ''; proc.stderr.on('data', d => { err = (err + d).slice(-300); });
-  const kill = () => { try { proc.kill('SIGTERM'); } catch {} };
-  const cap = setTimeout(kill, MAX);
-  res.on('close', kill);
-  // A viewer that hangs up through a proxy may only half-close the connection: treat that as gone too.
-  if (res.socket) res.socket.once('end', kill);
-  proc.stdout.on('error', kill);
-  proc.on('exit', () => { clearTimeout(cap); direct.delete(proc); if (onEnd) onEnd(err); try { res.end(); } catch {} });
+  const s = { proc, init: null, gop: [], viewers: new Set(), until: Date.now() + LINGER, started: Date.now(), err: '' };
+  proc.stderr.on('data', d => { s.err = (s.err + d).slice(-300); });
+  // viewers receive whole boxes only (the header, then complete fragments), never a partial one
+  s.emit = b => { for (const v of s.viewers) v.write(b); };
+  const read = boxReader(s);
+  proc.stdout.on('data', read);
+  proc.stdout.on('error', () => {});
+  proc.on('exit', () => { if (pool.get(id) === s) pool.delete(id); for (const v of s.viewers) v.end(); s.viewers.clear(); });
+  return s;
+}
+const opening = new Map();
+function get(connect, id) {
+  const s = pool.get(id); if (s && s.proc.exitCode === null) return Promise.resolve(s);
+  if (!opening.has(id)) opening.set(id, open(connect, id).then(s => { pool.set(id, s); return s; }).finally(() => opening.delete(id)));
+  return opening.get(id);
+}
+// Start (or keep) a camera's stream for a while with no one watching yet.
+async function warm(connect, id, ms) {
+  const s = await get(connect, id);
+  s.until = Math.max(s.until, Date.now() + (ms || LINGER));
+  return true;
+}
+setInterval(() => {
+  for (const [id, s] of pool) if ((!s.viewers.size && Date.now() > s.until) || Date.now() - s.started > MAX) { pool.delete(id); try { s.proc.kill('SIGTERM'); } catch {} }
+}, 2e3);
+
+async function pipe(connect, id, res, onEnd) {
+  const s = await get(connect, id);
   res.writeHead(200, { 'content-type': 'video/mp4', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
   if (res.socket) res.socket.setNoDelay(true);
-  proc.stdout.pipe(res);
+  // Already running: the header, then the fragments since the last keyframe; the page jumps to the live edge.
+  if (s.init) { res.write(s.init); for (const f of s.gop) res.write(f); }
+  const v = { write: b => res.write(b), end: () => { try { res.end(); } catch {} } };
+  s.viewers.add(v);
+  let gone = false;
+  const leave = () => { if (gone) return; gone = true; s.viewers.delete(v); s.until = Date.now() + LINGER; if (onEnd) onEnd(s.err); };
+  res.on('close', leave);
+  // A viewer that hangs up through a proxy may only half-close the connection: treat that as gone too.
+  if (res.socket) res.socket.once('end', leave);
 }
 
-module.exports = { file, pipe, stop, active: () => [...sessions.keys()] };
+module.exports = { file, pipe, warm, stop, active: () => [...sessions.keys()], warmed: () => [...pool.keys()] };
