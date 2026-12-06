@@ -18,7 +18,7 @@ const MIN_BYTES = 60e3;            // anything smaller never got real video
 const DOORBELL_AFTER = 30;         // seconds kept after a doorbell press, at least
 
 let connectFn = null, camsettings = null, onClip = null, hooks = {}, attachedTo = null;
-const FRAME_SECS = 30;            // look at a picture every second for this long, for fast person alerts
+const FRAME_SECS = MAX / 1000;    // look at a picture every second for the whole recording (a person can walk up well after the first motion)
 let lastError = null, made = 0, lastClip = null;
 const active = new Map();          // camera id -> recording
 const listeners = [];
@@ -33,7 +33,7 @@ function wants(name) {
   try { return camsettings.get(name).record !== false; } catch { return true; }
 }
 function afterSecs(name, doorbell) {
-  let a = 15; try { a = camsettings.get(name).after; } catch {}
+  let a = 30; try { a = camsettings.get(name).after; } catch {}
   return Math.max(a, doorbell ? DOORBELL_AFTER : 0);
 }
 

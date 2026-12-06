@@ -11,7 +11,7 @@ const os = require('os');
 const path = require('path');
 
 const FILE = path.join(process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam'), 'camera-settings.json');
-const DEFAULT = { sensitivity: 'medium', zones: [], show: { person: true, vehicle: true, animal: true, motion: true }, before: 5, after: 15, record: true };
+const DEFAULT = { sensitivity: 'medium', zones: [], show: { person: true, vehicle: true, animal: true, motion: true }, before: 5, after: 30, record: true };
 const LEVELS = {
   low:    { min: 0.6, strong: 0.85, vmin: 0.7, area: 0.004 },
   medium: { min: 0.5, strong: 0.75, vmin: 0.6, area: 0 },
