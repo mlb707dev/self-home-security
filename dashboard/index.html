@@ -121,6 +121,8 @@
   .vwrap { position:relative; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
   .speed { position:absolute; top:10px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.7); color:#fff; font-weight:800; border-radius:999px; padding:4px 12px; font-size:14px; display:none; pointer-events:none; }
   .speed.on { display:block; }
+  .skip { position:absolute; top:50%; transform:translateY(-50%); z-index:3; background:rgba(0,0,0,.65); color:#fff; font-weight:800; font-size:15px; border-radius:999px; padding:8px 14px; display:none; pointer-events:none; }
+  .skip.on { display:block; } .skip.r { right:12%; } .skip.l { left:12%; }
   .ctlrow { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
   .tog { border:1px solid var(--line); background:#222733; color:var(--text); border-radius:999px; padding:8px 14px; font-size:14px; font-weight:600; cursor:pointer; }
   .tog.on { background:var(--blue); border-color:var(--blue); color:#fff; } .tog.talk.on { background:var(--red); border-color:var(--red); }
@@ -1150,8 +1152,19 @@ function videoControls(v, soundBtn, speedEl, layer) {
   soundBtn.onclick = () => { v.muted = !v.muted; if (!v.muted && v.volume < 0.2) v.volume = 1; v.play().catch(() => {}); paint(); };
   v.addEventListener('volumechange', paint); paint();
   if (!speedEl || !layer) return;
-  // Layer over the picture (not the control bar): hold = 2x while held, tap = play/pause.
-  let t = null, fast = false, downAt = 0;
+  // Layer over the picture (not the control bar): hold = 2x while held, tap = play/pause,
+  // double tap on the right half = forward 10 s, on the left half = back 10 s (keep tapping to add more).
+  let t = null, fast = false, downAt = 0, tapT = null, lastTap = 0, lastSide = 0, skipT = null, skipped = 0;
+  const skipEl = document.createElement('div'); skipEl.className = 'skip'; layer.parentElement.appendChild(skipEl);
+  const skip = dir => {
+    if (lastSide !== dir) skipped = 0;
+    skipped += 10;
+    const end = isFinite(v.duration) ? v.duration - 0.1 : Infinity;
+    v.currentTime = Math.max(0, Math.min(end, v.currentTime + dir * 10));
+    skipEl.textContent = dir > 0 ? `⏩ +${skipped} s` : `⏪ −${skipped} s`;
+    skipEl.className = 'skip on ' + (dir > 0 ? 'r' : 'l');
+    clearTimeout(skipT); skipT = setTimeout(() => { skipEl.className = 'skip'; skipped = 0; }, 700);
+  };
   layer.addEventListener('pointerdown', e => {
     e.preventDefault(); downAt = Date.now();
     t = setTimeout(() => { fast = true; v.playbackRate = 2; speedEl.classList.add('on'); if (v.paused) v.play().catch(() => {}); if (navigator.vibrate) navigator.vibrate(20); }, 250);
@@ -1159,7 +1172,13 @@ function videoControls(v, soundBtn, speedEl, layer) {
   const up = e => {
     clearTimeout(t);
     if (fast) { fast = false; v.playbackRate = 1; speedEl.classList.remove('on'); }
-    else if (e.type === 'pointerup' && Date.now() - downAt < 250) { v.paused ? v.play().catch(() => {}) : v.pause(); }
+    else if (e.type === 'pointerup' && Date.now() - downAt < 250) {
+      const box = layer.getBoundingClientRect(), side = e.clientX - box.left > box.width / 2 ? 1 : -1, now = Date.now();
+      if ((now - lastTap < 300 || skipEl.classList.contains('on')) && side === lastSide) { clearTimeout(tapT); tapT = null; skip(side); lastTap = now; return; }
+      lastTap = now; lastSide = side; skipped = skipEl.classList.contains('on') ? skipped : 0;
+      // a single tap waits a moment to be sure it isn't the first of a double tap
+      clearTimeout(tapT); tapT = setTimeout(() => { tapT = null; if (!skipEl.classList.contains('on')) v.paused ? v.play().catch(() => {}) : v.pause(); }, 300);
+    }
   };
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(x => layer.addEventListener(x, up));
   layer.addEventListener('contextmenu', e => e.preventDefault());
@@ -1185,7 +1204,7 @@ function openClip(e, set, start) {
     <h3 id="vtitle"></h3><p id="vsub"></p>
     ${set.length > 1 ? `<div class="camtabs">${set.map((x, i) => `<button class="tog" data-i="${i}">${esc(x.camera)}</button>`).join('')}</div>` : ''}
     <div class="vwrap"><video id="vid" controls playsinline autoplay muted preload="auto"></video><div class="holdlayer" id="vlayer"></div><div class="speed" id="vspeed">2× ▶▶</div></div>
-    <div class="ctlrow"><button class="tog" id="vsound">🔇 Sound off</button><button class="tog" id="vfull">⛶ Full screen</button>${navigator.share ? '<button class="tog" id="vshare">⤴ Share</button>' : ''}<span class="note" style="margin:0;padding:6px 10px">Hold the picture for 2× · swipe down to close</span></div>
+    <div class="ctlrow"><button class="tog" id="vsound">🔇 Sound off</button><button class="tog" id="vfull">⛶ Full screen</button>${navigator.share ? '<button class="tog" id="vshare">⤴ Share</button>' : ''}<span class="note" style="margin:0;padding:6px 10px">Hold for 2× · double-tap a side to skip 10 s · swipe down to close</span></div>
     <div id="vmsg" class="note" style="margin-top:8px">Loading the recording…</div>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="big-btn dark" id="vcam" style="margin:0"></button><button class="big-btn dark" id="vclose" style="margin:0">Close</button></div></div>`;
   document.body.appendChild(bg);
