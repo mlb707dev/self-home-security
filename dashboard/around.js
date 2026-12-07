@@ -4,8 +4,9 @@
 //  - Any RSS/Atom feeds the household adds (city, police department, school district, local paper).
 //  - Alert texts forwarded from a phone (for example local police/city text alerts), sent in by an
 //    iPhone Shortcut automation to /api/around/inbox. Kept 14 days in ~/homecam/around-inbox.json.
-//  - Links to the neighborhood apps the household uses (they open in their own apps; their posts
-//    have no public feed, so they are not copied in).
+//  - Links to the neighborhood apps the household uses. A link can name the app's own address
+//    (e.g. name://) so the button opens the installed app, already signed in, falling back to the
+//    website. Their posts have no public feed, so they are not copied in.
 // The home's location lives only in ~/homecam/around.json on the home computer, rounded to about 1 km.
 // Fetched by the home computer and cached for 10 minutes, so phones never contact these sites.
 const fs = require('fs');
@@ -24,6 +25,8 @@ function readCfg() {
   catch { return { weather: true, news: true, feeds: [], links: [] }; }
 }
 const okUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : null; } catch { return null; } };
+// An app link such as name:// (never a web, script or file address).
+const okApp = u => typeof u === 'string' && /^[a-z][a-z0-9+.-]{1,30}:\/\/[\w\-./?=&%]*$/i.test(u) && !/^(https?|javascript|data|file|blob|about):/i.test(u) ? u : null;
 const round2 = v => Math.round(+v * 100) / 100;
 
 async function get(url, accept) {
@@ -43,7 +46,9 @@ async function setConfig(input) {
       .map(f => ({ name: String(f && f.name || '').replace(/[^\p{L}\p{N} .,'&()-]/gu, '').trim().slice(0, 40), url: okUrl(f && f.url) }))
       .filter(f => f.url).map(f => ({ ...f, name: f.name || new URL(f.url).hostname })),
     links: (Array.isArray(input.links) ? input.links : cur.links || []).slice(0, 6)
-      .map(f => ({ name: String(f && f.name || '').replace(/[^\p{L}\p{N} .,'&()-]/gu, '').trim().slice(0, 30), url: okUrl(f && f.url) }))
+      .map(f => ({ name: String(f && f.name || '').replace(/[^\p{L}\p{N} .,'&()-]/gu, '').trim().slice(0, 30), url: okUrl(f && f.url),
+        // the app's own link (opens the installed app, already signed in); kept from before when not resent
+        app: okApp(f && f.app) || ((cur.links || []).find(x => x.url === okUrl(f && f.url)) || {}).app || undefined }))
       .filter(f => f.url && f.name),
     lat: cur.lat, lon: cur.lon, place: cur.place, state: cur.state,
   };
@@ -63,7 +68,7 @@ async function setConfig(input) {
   cache = { at: 0, data: null }; gen++;
   return publicCfg(cfg);
 }
-const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, feeds: c.feeds, links: c.links || [], texts: readInbox().length });
+const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, feeds: c.feeds, links: (c.links || []).map(l => ({ ...l, app: okApp(l.app) || undefined })), texts: readInbox().length });
 
 // ---- forwarded alert texts ----
 function readInbox() { try { return JSON.parse(fs.readFileSync(INBOX, 'utf8')); } catch { return []; } }

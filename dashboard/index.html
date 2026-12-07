@@ -803,12 +803,22 @@ function renderAround() {
   const empty = !A.located && !A.feeds.length && !A.items.length;
   $('app').innerHTML = `<a class="back" id="back">‹ Done</a>
     <h2 class="sec"><span>Around you${A.place ? ' · ' + esc(A.place) + (A.state ? ', ' + esc(A.state) : '') : ''}</span>${isAdmin() ? '<button class="chip" id="asetup">⚙ Set up</button>' : ''}</h2>
-    ${links.length ? `<div class="applinks">${links.map(l => `<a class="chip" href="${esc(l.url)}" target="_blank" rel="noopener">🏘️ ${esc(l.name)} ↗</a>`).join('')}</div>` : ''}
+    ${links.length ? `<div class="applinks">${links.map(l => `<a class="chip" href="${esc(l.url)}" ${l.app ? `data-app="${esc(l.app)}"` : ''} target="_blank" rel="noopener">🏘️ ${esc(l.name)} ↗</a>`).join('')}</div>` : ''}
     ${S.aSetup && isAdmin() ? aroundSetup(A) : ''}
     ${empty ? `<div class="note">${isAdmin() ? 'Tap ⚙ Set up to choose your area: weather and emergency alerts, local safety news, and any local feeds you like.' : 'An admin can set up local alerts and news here.'}</div>` : ''}
     ${A.items.length ? A.items.map(row).join('') : empty ? '' : '<div class="empty">Nothing new nearby in the last week.</div>'}
-    <div class="note">Sources: US National Weather Service alerts, a local news search for your town, the feeds you add and alert texts forwarded from your phones. Posts inside neighborhood apps stay in those apps (they don't offer a feed); use the buttons at the top. Your location stays on the home computer, rounded to about 1 km.</div>`;
+    <div class="note">Sources: US National Weather Service alerts, a local news search for your town, the feeds you add and alert texts forwarded from your phones. Posts inside neighborhood apps stay in those apps (they don't offer a feed); the buttons at the top open those apps, already signed in. Your location stays on the home computer, rounded to about 1 km.</div>`;
   $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
+  // Neighborhood buttons open the installed app (signed in); if it doesn't open, a link to the
+  // website appears (a tap is needed: phones block pages opened by a timer).
+  document.querySelectorAll('.applinks [data-app]').forEach(a => a.onclick = ev => {
+    ev.preventDefault();
+    let t = setTimeout(() => { t = null; if (a.nextElementSibling && a.nextElementSibling.classList.contains('webalt')) return;
+      a.insertAdjacentHTML('afterend', `<a class="chip webalt" href="${esc(a.href)}" target="_blank" rel="noopener">App didn't open · website ↗</a>`); }, 1500);
+    const left = () => { if (document.hidden && t) { clearTimeout(t); t = null; } };
+    document.addEventListener('visibilitychange', left, { once: true }); window.addEventListener('pagehide', left, { once: true });
+    location.href = a.dataset.app;
+  });
   const su = $('asetup'); if (su) su.onclick = () => { S.aSetup = !S.aSetup; S.aMsg = ''; render(); };
   if (S.aSetup) wireAroundSetup(A);
 }
