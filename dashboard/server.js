@@ -13,6 +13,8 @@ const LOG = process.env.HOMECAM_EVENTS || path.join(HOME, 'homecam', 'events.log
 const PORT = +(process.env.HOMECAM_DASH_PORT || 8090);
 const SCRYPTED_PORT = +(process.env.SCRYPTED_PORT || 10443);
 const PAGE = path.join(__dirname, 'index.html');
+const pageCache = {};
+const zlib = require('zlib');
 const KEY_FILE = process.env.HOMECAM_DASH_KEY || path.join(HOME, 'homecam', '.dashboard-key');
 const BIND = process.env.HOMECAM_DASH_BIND || '0.0.0.0';
 
@@ -182,6 +184,10 @@ const cloud = require('./cloud');
 if (labeler && process.env.HOMECAM_LABELS !== 'readonly') recorder.start(live.connect, camsettings, labeler.addOwn, {
   onDing: name => (warmCamera(name, 60e3), notify('doorbell', { title: '🔔 Doorbell', body: `Someone is at ${name}`, url: camUrl(name), tag: 'door' }, 'door|' + name, 20e3, name)),
   onFrame: (name, jpg, rec) => fastLook(name, jpg, rec),
+  // Motion alerts go out the moment the camera reports it (the log check below is the backstop),
+  // and the camera's live picture starts warming so a tap on the alert opens straight away.
+  onMotion: name => { if (camsettings.get(name).show.motion === false || !push.count()) return;
+    warmCamera(name, 60e3); notify('motion', { title: '🏃 Motion', body: `Motion at ${name}`, url: camUrl(name), tag: 'motion' }, 'motion|' + name, 5 * 60e3, name); },
 });
 // Copy downloaded clips to the external drive (if plugged in and set up) every 5 minutes.
 if (labeler) { const sweep = () => archive.sweep(labeler.clips(), labeler.cachedPath, labeler.thumbPath).catch(() => {}); setTimeout(sweep, 60e3); setInterval(sweep, 5 * 60e3); }
@@ -323,9 +329,16 @@ function cleanPrefs(p) {
   };
 }
 
+// Larger answers go compressed (the activity list is about a tenth of the size): the home
+// internet's upload is the slow part of every screen.
 function json(res, code, body) {
   const s = JSON.stringify(body);
-  res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  const h = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+  if (s.length > 2048 && /\bgzip\b/.test((res.req && res.req.headers['accept-encoding']) || '')) {
+    res.writeHead(code, { ...h, 'content-encoding': 'gzip', vary: 'accept-encoding' });
+    return res.end(zlib.gzipSync(s, { level: 4 }));
+  }
+  res.writeHead(code, h);
   res.end(s);
 }
 
@@ -739,10 +752,19 @@ http.createServer(async (req, res) => {
     res.writeHead(302, { location: `https://${selfDNS}/` }); return res.end();
   }
   if (url.pathname === '/' || url.pathname === '/index.html') {
-    const b = brand();
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
-    return res.end(fs.readFileSync(PAGE, 'utf8').replace(/Self-Led Home Security System/g, b.name).replace('content="Home"', `content="${b.short}"`)
-      .replace("'__MAKER_APP__'", () => JSON.stringify(b.makerApp)).replace("'__NEIGHBORHOOD_URL__'", () => JSON.stringify(b.neighborhood)));
+    // Built once per update (and brand change), sent compressed; an unchanged page is answered
+    // with "not modified", so opening the app costs one quick round trip.
+    const b = brand(), stamp = (() => { try { return fs.statSync(PAGE).mtimeMs; } catch { return 0; } })() + '|' + JSON.stringify(b);
+    if (pageCache.stamp !== stamp) {
+      const html = fs.readFileSync(PAGE, 'utf8').replace(/Self-Led Home Security System/g, b.name).replace('content="Home"', `content="${b.short}"`)
+        .replace("'__MAKER_APP__'", () => JSON.stringify(b.makerApp)).replace("'__NEIGHBORHOOD_URL__'", () => JSON.stringify(b.neighborhood));
+      Object.assign(pageCache, { stamp, html, gz: zlib.gzipSync(html), etag: '"' + crypto.createHash('sha1').update(html).digest('hex').slice(0, 16) + '"' });
+    }
+    const h = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', etag: pageCache.etag, vary: 'accept-encoding' };
+    if (req.headers['if-none-match'] === pageCache.etag) { res.writeHead(304, h); return res.end(); }
+    if (/\bgzip\b/.test(req.headers['accept-encoding'] || '')) { res.writeHead(200, { ...h, 'content-encoding': 'gzip' }); return res.end(pageCache.gz); }
+    res.writeHead(200, h);
+    return res.end(pageCache.html);
   }
   res.writeHead(404); res.end('not found');
 }).listen(PORT, BIND, () => console.log(`dashboard on ${BIND}:${PORT}, reading ${LOG}`));

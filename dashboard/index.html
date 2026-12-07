@@ -1582,10 +1582,11 @@ async function load() {
   // are only woken by a finger on their tile, to spare the battery).
   if (route() && !S.liveOn && !document.hidden) { const d = (S.devices || []).find(x => x.name === route()); if (d && d.battery == null) warmLive(d.id); }
   try {
-    const r = await fetch('/api/events?limit=5000', { cache:'no-store' });
+    // both asked at once: the cameras and the activity list arrive together
+    const [r, rd] = await Promise.all([fetch('/api/events?limit=5000', { cache:'no-store' }), fetch('/api/devices', { cache:'no-store' })]);
     if (r.status === 401) { location.reload(); return; }
     S.events = await r.json();
-    const dv = await (await fetch('/api/devices', { cache:'no-store' })).json();
+    const dv = await rd.json();
     S.devices = dv.devices || []; S.linked = !!dv.linked;
     // an update was installed while this page sat open: load the new page (never mid live view or mid edit)
     if (dv.v) { if (S.v && S.v !== dv.v && !S.liveOn && !S.view && !editing()) { location.reload(); return; } S.v = S.v || dv.v; }

@@ -136,7 +136,7 @@ async function attach() {
     byName.set(dev.name, dev);
     if ((dev.interfaces || []).includes('MotionSensor')) listeners.push(sm.listenDevice(id, 'MotionSensor', (src, details, data) => {
       const rec = active.get(id);
-      if (data) { if (rec) rec.motion = true; begin(dev, 'motion'); }
+      if (data) { if (!rec && hooks.onMotion) { try { hooks.onMotion(dev.name); } catch {} } if (rec) rec.motion = true; begin(dev, 'motion'); }
       else if (rec) { rec.motion = false; rec.until = Math.max(rec.until, Date.now() + afterSecs(dev.name) * 1000); }
     }));
     if ((dev.interfaces || []).includes('BinarySensor')) listeners.push(sm.listenDevice(id, 'BinarySensor', (src, details, data) => { if (!data) return; if (hooks.onDing) hooks.onDing(dev.name); begin(dev, 'ding'); }));
