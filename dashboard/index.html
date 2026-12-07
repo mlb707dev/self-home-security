@@ -649,8 +649,15 @@ function fullScreen(v) {
   const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement || v.webkitDisplayingFullscreen);
   if (el.classList.contains('bigview')) { el.classList.remove('bigview'); return; }
   if (isFull()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} return; }
+  // Leaving full screen never stops the video: the iPhone player can pause it on the way out.
+  if (!v.dataset.fsWatch) {
+    v.dataset.fsWatch = '1';
+    let playing = false;
+    v.addEventListener('webkitbeginfullscreen', () => { playing = !v.paused; });
+    v.addEventListener('webkitendfullscreen', () => { if (playing) setTimeout(() => v.play().catch(() => {}), 50); });
+  }
   const fallback = () => { if (isFull()) return;
-    el.classList.add('bigview');
+    el.classList.add('bigview'); swipeDownToShrink(el, v);
     if (!el.querySelector('.bigx')) { const x = document.createElement('button'); x.className = 'bigx'; x.textContent = '✕'; x.setAttribute('aria-label', 'Exit full screen');
       x.onclick = ev => { ev.stopPropagation(); el.classList.remove('bigview'); }; el.appendChild(x); } };
   try {
@@ -660,6 +667,29 @@ function fullScreen(v) {
     else return fallback();
   } catch { return fallback(); }
   setTimeout(fallback, 700);
+}
+// In the filled-window view, swipe down to shrink back; the picture follows the finger and the
+// video keeps playing.
+function swipeDownToShrink(el, v) {
+  if (el.dataset.swipeShrink) return;
+  el.dataset.swipeShrink = '1';
+  let y0 = null, x0 = 0, dy = 0;
+  el.addEventListener('touchstart', e => { if (!el.classList.contains('bigview') || e.touches.length !== 1 || e.target.closest('button')) return; y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; }, { passive:true });
+  el.addEventListener('touchmove', e => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy < 0 || Math.abs(e.touches[0].clientX - x0) > Math.abs(dy) * 1.5) { dy = 0; el.style.transform = ''; return; }
+    el.style.transition = 'none'; el.style.transform = `translateY(${dy}px)`; el.style.opacity = String(Math.max(0.5, 1 - dy / 600));
+  }, { passive:true });
+  const end = () => {
+    if (y0 === null) return; y0 = null;
+    el.style.transition = 'transform .18s ease, opacity .18s ease';
+    const playing = !v.paused;
+    if (dy > 90) { el.classList.remove('bigview'); if (playing) v.play().catch(() => {}); }
+    el.style.transform = ''; el.style.opacity = '';
+    setTimeout(() => { el.style.transition = ''; }, 200);
+  };
+  el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
 }
 function fsButton(v) {
   const b = document.createElement('button'); b.className = 'fsbtn'; b.textContent = '⛶'; b.setAttribute('aria-label', 'Full screen');
@@ -1182,14 +1212,16 @@ function videoControls(v, soundBtn, speedEl, layer) {
     skipEl.className = 'skip on ' + (dir > 0 ? 'r' : 'l');
     clearTimeout(skipT); skipT = setTimeout(() => { skipEl.className = 'skip'; skipped = 0; }, 700);
   };
+  let px = 0, py = 0, moved = false;
+  layer.addEventListener('pointermove', e => { if (!moved && Math.hypot(e.clientX - px, e.clientY - py) > 12) { moved = true; if (!fast) clearTimeout(t); } });
   layer.addEventListener('pointerdown', e => {
-    e.preventDefault(); downAt = Date.now();
+    e.preventDefault(); downAt = Date.now(); px = e.clientX; py = e.clientY; moved = false;
     t = setTimeout(() => { fast = true; v.playbackRate = 2; speedEl.classList.add('on'); if (v.paused) v.play().catch(() => {}); if (navigator.vibrate) navigator.vibrate(20); }, 250);
   });
   const up = e => {
     clearTimeout(t);
     if (fast) { fast = false; v.playbackRate = 1; speedEl.classList.remove('on'); }
-    else if (e.type === 'pointerup' && Date.now() - downAt < 250) {
+    else if (e.type === 'pointerup' && !moved && Date.now() - downAt < 250) {
       const box = layer.getBoundingClientRect(), side = e.clientX - box.left > box.width / 2 ? 1 : -1, now = Date.now();
       if ((now - lastTap < 300 || skipEl.classList.contains('on')) && side === lastSide) { clearTimeout(tapT); tapT = null; skip(side); lastTap = now; return; }
       lastTap = now; lastSide = side; skipped = skipEl.classList.contains('on') ? skipped : 0;
