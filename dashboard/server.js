@@ -96,10 +96,12 @@ async function tsLogin(req) {
   if (!/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip)) return null;
   const hit = whoCache.get(ip);
   if (hit && Date.now() - hit.at < 300e3) return hit.login;
-  const out = await tsRun(['whois', '--json', ip]);
+  let out = await tsRun(['whois', '--json', ip]);
+  if (!out || out[0] !== '{') { await new Promise(r => setTimeout(r, 400)); out = await tsRun(['whois', '--json', ip]); }
   let login = null;
   try { login = JSON.parse(out).UserProfile.LoginName.toLowerCase(); } catch (e) { console.log(new Date().toISOString(), 'whois failed for', ip, out ? 'bad output: ' + String(out).slice(0, 300).replace(/\s+/g, ' ') : 'no output'); }
-  whoCache.set(ip, { at: Date.now(), login });
+  // a failed lookup is not remembered: the next request tries again instead of staying locked out
+  if (login) whoCache.set(ip, { at: Date.now(), login });
   return login;
 }
 async function identify(req) {
