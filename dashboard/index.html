@@ -130,6 +130,7 @@
   .bigview { position:fixed !important; inset:0; z-index:200; aspect-ratio:auto !important; border-radius:0 !important; margin:0 !important; border:0 !important; background:#000; display:flex; align-items:center; justify-content:center; }
   .bigview video { width:100% !important; height:100% !important; max-height:none !important; aspect-ratio:auto !important; object-fit:contain; border-radius:0 !important; }
   .bigview .holdlayer { top:0; bottom:64px; }
+  .bigview .speed { top:max(12px, env(safe-area-inset-top)); z-index:3; }
   .fsbtn { position:absolute; top:8px; left:8px; z-index:4; width:40px; height:40px; border-radius:10px; border:0; background:rgba(0,0,0,.55); color:#fff; font-size:20px; line-height:1; cursor:pointer; }
   .hero .fsbtn { left:auto; right:8px; }
   .bigview .fsbtn { display:none; }
@@ -641,9 +642,10 @@ function paintSirenSlot() {
   holdButton($('camsiren'), 1500, () => siren($('camsiren').dataset.siren, true));
   el.querySelectorAll('[data-siren-off]').forEach(b => b.onclick = () => siren(b.dataset.sirenOff, false));
 }
-// Full screen: iPhone uses the video's own full-screen player; elsewhere the standard API.
-// If the phone or browser declines, the video fills the window instead (✕ shrinks it), so the
-// button always does something. Pressed again while full screen, it shrinks back.
+// Full screen: the standard API where the browser has it. On iPhone the video fills the window
+// instead of opening the phone's own player, which would ignore hold for 2×, double-tap to skip
+// and swipe down. If anything declines, it falls back to filling the window (✕ shrinks it).
+// Pressed again while full screen, it shrinks back.
 function fullScreen(v) {
   const el = v.parentElement || v;
   const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement || v.webkitDisplayingFullscreen);
@@ -661,7 +663,7 @@ function fullScreen(v) {
     if (!el.querySelector('.bigx')) { const x = document.createElement('button'); x.className = 'bigx'; x.textContent = '✕'; x.setAttribute('aria-label', 'Exit full screen');
       x.onclick = ev => { ev.stopPropagation(); el.classList.remove('bigview'); }; el.appendChild(x); } };
   try {
-    if (v.webkitEnterFullscreen && !document.fullscreenEnabled) v.webkitEnterFullscreen();   // iPhone
+    if (v.webkitEnterFullscreen && !document.fullscreenEnabled) return fallback();   // iPhone
     else if (el.requestFullscreen) el.requestFullscreen().catch(fallback);
     else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
     else return fallback();
