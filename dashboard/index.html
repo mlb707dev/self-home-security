@@ -80,6 +80,9 @@
   .camhead { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin:12px 2px 4px; flex-wrap:wrap; }
   .camhead h3 { margin:0; font-size:21px; display:flex; align-items:center; gap:8px; }
   .facts { color:var(--mid); font-size:13px; margin-top:3px; }
+  .acard { margin:10px 2px; padding:12px; border-radius:12px; background:rgba(80,140,255,.08); border:1px solid rgba(80,140,255,.3); }
+  .acard .t { font-weight:700; margin-bottom:6px; } .acard .m { font-size:13px; margin-top:6px; color:var(--mid); } .acard a { color:inherit; }
+  .acard .acplay { margin:4px 0 0; background:var(--blue); }
   .warn { color:var(--amber); font-size:13px; margin:8px 2px; background:rgba(245,165,36,.08); border:1px solid rgba(245,165,36,.25); padding:9px 12px; border-radius:10px; }
   .note { color:var(--mid); font-size:13px; margin:10px 2px; background:var(--card); border:1px solid var(--line); padding:10px 12px; border-radius:10px; }
   .sos { white-space:nowrap; background:var(--red); border:0; color:#fff; border-radius:999px; padding:6px 11px; font-size:13px; font-weight:700; cursor:pointer; margin-left:8px; }
@@ -622,11 +625,12 @@ function renderCam(name) {
     ${d.id ? `<button class="livebtn" id="golive" data-id="${esc(d.id)}">▶ Go live</button>` : ''}
     ${d.id ? `<div class="ctlrow"><button class="tog" id="livesound" hidden>🔇 Sound off</button><button class="tog" id="livefull" hidden>⛶ Full screen</button>${d.talk ? `<button class="tog talk" id="talkbtn" data-id="${esc(d.id)}">🎙 Hold for Talk</button>` : ''}</div>` : ''}
     ${quiet(d) ? '<div class="warn">⚠ No events in the last 24 hours. Check that motion alerts are on and not snoozed for this camera in the camera app.</div>' : ''}
-    <h2 class="sec">History</h2>
+    <div id="alertcard"></div>
+    <h2 class="sec" id="camhist">History</h2>
     ${filterBar(false)}
     <div id="list">${eventRows(evs, false)}</div>
     <button class="chip more" id="more" ${evs.length <= S.shown ? 'hidden' : ''}>Show more</button>`;
-  wire();
+  wire(); paintAlertCard();
   // Live starts by itself when a camera is opened (unless it was stopped on this visit).
   if (d.id && d.online !== false && S.liveOff !== name) setTimeout(() => { if (route() === name) startLive(d.id); }, 0);
 }
@@ -1590,6 +1594,7 @@ async function load() {
     if (!S.me) { try { S.me = await (await fetch('/api/me', { cache:'no-store' })).json(); maybeWelcome(); } catch {} }
     if (!S.prefsLoaded) { try { S.prefs = await (await fetch('/api/prefs', { cache:'no-store' })).json(); S.prefsLoaded = true; } catch {} }
     $('dot').className = 'dot'; $('st').textContent = 'Connected';
+    paintAlertCard();
     if ((!document.activeElement || document.activeElement.id !== 'q') && (!editing() || !S.custDrawn) && !S.view && !S.liveOn) render();
   } catch { $('dot').className = 'dot off'; $('st').textContent = 'Offline'; }
 }
@@ -1605,6 +1610,34 @@ async function openAlerts() { stopLiveStream(); S.liveOn = null; S.edit = false;
 // The recording once it exists, the live camera while it is still happening, or the local post.
 // An alert opened within 3 minutes goes straight to that camera, live: whatever set it off may
 // still be there. Later, the recording of what happened is more useful, so that plays instead.
+// After a motion or doorbell alert opens a camera live, a card above its history holds that
+// alert's recording: "still recording" while it is happening, then a button that plays it from
+// the start (with any linked cameras). The camera's full history stays right below.
+function focusEvent() {
+  const f = S.focus; if (!f) return null;
+  let best = null, gap = Infinity;
+  for (const e of (S.events && S.events.events) || []) {
+    if (e.camera !== f.camera || !e.clip || e.start > f.at + 120e3 || e.start < f.at - 6 * 60e3) continue;
+    const g = Math.abs(e.start - f.at); if (g < gap) { gap = g; best = e; }
+  }
+  return best;
+}
+function paintAlertCard() {
+  const el = $('alertcard'); if (!el) return;
+  const f = S.focus;
+  if (!f || f.camera !== route() || Date.now() - f.at > 60 * 60e3) { el.innerHTML = ''; return; }
+  const e = focusEvent(), done = e && e.end && e.end > e.start;
+  const key = f.at + '|' + (e ? e.clip + (done ? 'd' : '') : '');
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.innerHTML = `<div class="acard"><div class="t">${esc(f.title)} · ${fmtTime(f.at)}</div>
+    ${done ? '<button class="big-btn acplay" id="acplay">▶ Watch this recording from the start</button>'
+      : '<div class="m">⏺ Still recording. It can be played here as soon as it ends.</div>'}
+    <div class="m"><a href="#" id="achist">Full history of this camera ↓</a> · <a href="#" id="acx">Dismiss</a></div></div>`;
+  if (done) $('acplay').onclick = () => { const p = partnersOf(e); openClip(e, p.length ? [e, ...p] : null); };
+  $('achist').onclick = ev => { ev.preventDefault(); $('camhist').scrollIntoView({ behavior: 'smooth' }); };
+  $('acx').onclick = ev => { ev.preventDefault(); S.focus = null; el.innerHTML = ''; el.dataset.key = ''; };
+}
 function openLive(name) {
   const d = (S.devices || []).find(x => x.name === name);
   S.view = null; S.edit = false;
@@ -1615,7 +1648,8 @@ function openLive(name) {
 }
 async function showAlert(a) {
   if (!a) return openAlerts();
-  if (a.camera && Date.now() - a.at < 3 * 60e3) {
+  if (a.camera && ALERT_ICON[a.kind] && a.kind !== 'around' && a.kind !== 'test' && Date.now() - a.at < 3 * 60e3) {
+    S.focus = { camera: a.camera, at: a.at, title: a.title || '' };
     if (!(S.devices || []).length) await load();
     return openLive(a.camera);
   }
@@ -1652,7 +1686,7 @@ function renderAlerts() {
 // The logo always leads home: closes any recording, menu or settings screen.
 function goHome() {
   closeMenu(true); document.querySelectorAll('.sheetbg').forEach(x => x.remove());
-  stopTalk(); stopLiveStream(); S.liveOn = null; S.liveOff = null; S.edit = false; S.view = null; window.scrollTo(0, 0);
+  stopTalk(); stopLiveStream(); S.liveOn = null; S.liveOff = null; S.edit = false; S.view = null; S.focus = null; window.scrollTo(0, 0);
   if (location.hash) go(null); else render();
 }
 function hashView() {
