@@ -186,6 +186,27 @@ if (labeler && process.env.HOMECAM_LABELS !== 'readonly') recorder.start(live.co
 // Copy downloaded clips to the external drive (if plugged in and set up) every 5 minutes.
 if (labeler) { const sweep = () => archive.sweep(labeler.clips(), labeler.cachedPath, labeler.thumbPath).catch(() => {}); setTimeout(sweep, 60e3); setInterval(sweep, 5 * 60e3); }
 
+// Motion the camera maker recorded in the last day that this computer did not record too (its
+// recorder only starts when the camera's motion alert reaches it). Live-view recordings don't
+// count, nor cameras set not to record here. Read by the watchdog to warn about the gap.
+function missedRecordings() {
+  if (!labeler) return [];
+  const since = Date.now() - 864e5, all = Object.values(labeler.clips()).filter(r => r.start > since);
+  const by = {};
+  for (const r of all) {
+    if (r.live || /on_demand/.test(r.kind || '')) continue;
+    const c = by[r.camera] = by[r.camera] || { name: r.camera, of: 0, missed: 0, own: [] };
+    if (r.own) c.own.push(r); else c.of++;
+  }
+  for (const r of all) {
+    const c = by[r.camera];
+    if (!c || r.own || r.live || /on_demand/.test(r.kind || '')) continue;
+    if (!c.own.some(o => o.start < r.start + (r.dur || 0) + 5e3 && o.start + (o.dur || 0) > r.start - 5e3)) c.missed++;
+  }
+  return Object.values(by).filter(c => { try { return camsettings.get(c.name).record !== false; } catch { return true; } })
+    .map(({ name, of, missed }) => ({ name, of, missed }));
+}
+
 // Merge the live alert log with labelled camera clips: alerts get labels and a thumbnail,
 // and clips with no alert (snoozed camera, missed push, linked recording) still appear.
 function merged() {
@@ -381,7 +402,7 @@ http.createServer(async (req, res) => {
     let diskFreeGB = null; try { const s = fs.statfsSync(HOME); diskFreeGB = +(s.bavail * s.bsize / 1e9).toFixed(1); } catch {}
     const evs = merged().events;
     return json(res, 200, { ok: true, contact: pushContact() || null, cameras, drive: archive.status(), cloud: cloud.status(),
-      recorder: recorder.status(), lastEvent: evs.length ? Math.max(...evs.map(e => e.start)) : null, diskFreeGB });
+      recorder: recorder.status(), missed: missedRecordings(), lastEvent: evs.length ? Math.max(...evs.map(e => e.start)) : null, diskFreeGB });
   }
   if (url.pathname === '/pair') {
     const now = Date.now();

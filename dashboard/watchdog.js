@@ -101,6 +101,14 @@ async function problem(key, on, title, body, urgent, okTitle, okBody) {
       await problem('off|' + d.name, !!why, `📷 ${d.name} is down`, why, true, `📷 ${d.name} is back up`, 'It is answering again and recording as usual.');
       if (d.battery != null) await problem('batt|' + d.name, d.battery <= 20, `🔋 ${d.name} battery at ${d.battery}%`, d.battery <= 5 ? 'It will stop recording soon. Charge it today.' : 'Charge it in the next few days.', false, '🔋 Charged');
     }
+    // Motion the camera recorded that this computer has no copy of: usually the camera's motion
+    // alerts are off, snoozed or scheduled off in the maker's app, so the recorder never hears.
+    for (const m of h.missed || []) {
+      const key = 'miss|' + m.name;
+      await problem(key, st.open[key] ? m.missed > 0 : m.missed >= 3, `🎥 ${m.name} missed ${m.missed} of ${m.of} recordings today`,
+        "The camera recorded motion this computer was never told about, so there is no copy here. In the camera maker's app, check this camera's motion alerts are on and not snoozed, scheduled off or off in a mode.",
+        false, `🎥 ${m.name} is recording here again`, 'Every motion in the last day was recorded here too.');
+    }
     if (h.drive && h.drive.configured) {
       st.driveOff = h.drive.connected ? 0 : st.driveOff || now;
       await problem('drive', !!st.driveOff && now - st.driveOff > 10 * 60e3, '💾 Recording drive is unplugged', 'Clips are kept on the computer and in the cloud until it is back.', true);
