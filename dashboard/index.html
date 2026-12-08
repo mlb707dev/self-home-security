@@ -794,9 +794,55 @@ function aroundRow() {
   return `<a class="nb" id="aroundrow" style="margin-top:6px;cursor:pointer${alerts.length ? ';border-color:rgba(245,165,36,.5)' : ''}"><span class="i">🏘️</span><div style="min-width:0"><b>Around you${A && A.place ? ' · ' + esc(A.place) : ''}</b><span style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sub)}</span></div><span style="margin-left:auto;color:var(--mid)">›</span></a>`;
 }
 // While the feed is open it refreshes every minute (never mid-setup, never in a hidden tab).
-setInterval(() => { if (S.view === 'around' && !S.aSetup && !document.hidden) loadAround().then(() => { if (S.view === 'around' && !S.aSetup) render(); }); }, 60e3);
+setInterval(() => {
+  if (S.view !== 'around' || S.aSetup || document.hidden) return;
+  const typing = () => document.activeElement && document.activeElement.id === 'ahq';
+  if (S.aTab === 'history') { if (!typing()) loadAroundHist(); return; }
+  loadAround().then(() => { if (S.view === 'around' && !S.aSetup && S.aTab !== 'history') render(); });
+}, 60e3);
 function wireAroundRow() { const r = $('aroundrow'); if (r) r.onclick = openAround; }
-function openAround() { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'around'; S.aSetup = false; S.aMsg = ''; window.scrollTo(0, 0); render(); loadAround().then(() => { if (S.view === 'around') render(); }); }
+function openAround() { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'around'; S.aSetup = false; S.aMsg = ''; S.aTab = S.aTab || 'latest'; window.scrollTo(0, 0); render();
+  loadAround().then(() => { if (S.view === 'around') render(); });
+  pushState().then(p => { S.push = p; if (S.view === 'around' && !S.aSetup) render(); }).catch(() => {});
+  if (S.aTab === 'history') loadAroundHist(); }
+async function loadAroundHist() {
+  try { S.aHist = (await (await fetch('/api/around/history', { cache:'no-store' })).json()).items || []; } catch { S.aHist = S.aHist || []; }
+  if (S.view === 'around' && S.aTab === 'history') render();
+}
+// Snooze only neighborhood alerts on this phone; camera alerts keep coming.
+function aroundSnoozeHtml(P) {
+  if (!P || !P.sub || !P.prefs) return '';
+  if (!P.prefs.around) return `<div class="note" style="margin:0 0 8px">🔕 Neighborhood alerts are off on this phone (☰ → Notifications → Local safety). Everything still shows here.</div>`;
+  const u = P.prefs.aroundPauseUntil;
+  if (u && u > Date.now()) return `<div class="note" style="margin:0 0 8px">🔕 Neighborhood alerts snoozed on this phone until ${fmtTime(u)}${new Date(u).toDateString() !== new Date().toDateString() ? ' ' + dayLabel(u) : ''}. Camera alerts still come through. <button class="chip primary" data-asnz="0" style="margin-left:6px">Resume</button></div>`;
+  return `<div class="ctlrow" style="margin:0 0 8px;flex-wrap:wrap"><span style="color:var(--mid);font-size:12px;align-self:center">🔕 Snooze neighborhood alerts:</span><button class="chip" data-asnz="1h">1 hour</button><button class="chip" data-asnz="morning">Until 7 AM</button><button class="chip" data-asnz="1d">1 day</button><button class="chip" data-asnz="7d">1 week</button></div>`;
+}
+function wireAroundSnooze(P, again) {
+  document.querySelectorAll('[data-asnz]').forEach(b => b.onclick = async () => {
+    const v = b.dataset.asnz, d = new Date();
+    if (v === 'morning') { if (d.getHours() >= 7) d.setDate(d.getDate() + 1); d.setHours(7, 0, 0, 0); }
+    else d.setTime(d.getTime() + ({ '1h':36e5, '1d':864e5, '7d':7 * 864e5 }[v] || 0));
+    try { P.prefs = (await pushPost('prefs', { endpoint:P.sub.endpoint, prefs:{ aroundPauseUntil: v === '0' ? 0 : d.getTime() } })).prefs; } catch {}
+    again();
+  });
+}
+// Every neighborhood post the home computer has seen (a year), alerts on or off. Search and filter.
+const AH_FILTERS = [['all', 'All'], ['safety', '🚨 Safety'], ['alerted', '🔔 Alerted'], ['official', '🚓 Police & city'], ['news', '📰 News'], ['alert', '⚠️ Weather'], ['text', '💬 Texts'], ['feed', '📣 Feeds']];
+function aroundHistHtml(row) {
+  const H = S.aHist; if (!H) return '<div class="empty">Loading history…</div>';
+  const f = S.aHf || 'all', q = (S.aHq || '').trim().toLowerCase();
+  const list = [...H].sort((a, b) => (b.time || 0) - (a.time || 0)).filter(i => (f === 'all' || (f === 'safety' ? i.safety : f === 'alerted' ? i.alerted : i.kind === f))
+    && (!q || `${i.title} ${i.detail || ''} ${i.source || ''}`.toLowerCase().includes(q)));
+  let day = '', out = '';
+  for (const i of list.slice(0, 400)) {
+    const d = dayLabel(i.time); if (d !== day) { day = d; out += `<h2 class="sec" style="margin-top:14px">${esc(d)}</h2>`; }
+    out += row(i);
+  }
+  return `<input class="field" id="ahq" placeholder="Search all neighborhood posts" value="${esc(S.aHq || '')}" autocomplete="off">
+    <div class="ctlrow" style="flex-wrap:wrap;margin:6px 0 8px">${AH_FILTERS.map(([k, t]) => `<button class="chip ${f === k ? 'primary' : ''}" data-ahf="${k}">${t}</button>`).join('')}</div>
+    <div class="note" style="margin:0 0 8px">${list.length} post${list.length === 1 ? '' : 's'}${H.length ? ` · since ${esc(dayLabel(Math.min(...H.map(i => i.seen || i.time))))}` : ''}${list.length > 400 ? ' · showing the newest 400, search to narrow' : ''}</div>
+    ${out || '<div class="empty">Nothing matches.</div>'}`;
+}
 function renderAround() {
   const A = S.around || { items:[], feeds:[], located:false, weather:true, news:true };
   // A social-style feed: newest first from every source, each tagged with where it came from and
@@ -804,7 +850,7 @@ function renderAround() {
   const icon = { alert:'⚠️', news:'📰', feed:'📣', text:'💬', official:'🚓' };
   const tag = i => ({ alert:'Weather service', text:'Text alert', official:'Police & city · Nixle' })[i.kind] || (i.kind === 'news' ? 'News' : 'Feed');
   const site = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-  const row = i => { const inner = `<span class="i">${icon[i.kind] || '📰'}</span><div style="min-width:0"><span class="atag ${i.kind}">${esc(tag(i))}</span><b>${esc(i.title)}</b><span>${esc(i.source || '')}${i.time ? ' · ' + ago(i.time) : ''}${i.until ? ' · until ' + dayLabel(i.until) + ' ' + fmtTime(i.until) : ''}</span>${i.detail ? `<span style="display:block">${esc(i.detail)}</span>` : ''}${i.link ? `<span class="open">${i.kind === 'news' ? 'Read the full story' : 'Open on ' + esc(site(i.link))} ↗</span>` : ''}</div>`;
+  const row = i => { const inner = `<span class="i">${icon[i.kind] || '📰'}</span><div style="min-width:0"><span class="atag ${i.kind}">${esc(tag(i))}</span><b>${esc(i.title)}</b><span>${esc(i.source || '')}${i.time ? ' · ' + ago(i.time) : ''}${i.until ? ' · until ' + dayLabel(i.until) + ' ' + fmtTime(i.until) : ''}</span>${i.detail ? `<span style="display:block">${esc(i.detail)}</span>` : ''}${i.alerted ? '<span class="atag alert" style="display:table;margin-top:6px">🔔 Alerted phones</span>' : i.safety ? `<span class="atag text" style="display:table;margin-top:6px">🚨 ${esc(i.safety)}</span>` : ''}${i.link ? `<span class="open">${i.kind === 'news' ? 'Read the full story' : 'Open on ' + esc(site(i.link))} ↗</span>` : ''}</div>`;
     return i.link ? `<a class="arow ${i.kind}" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<div class="arow ${i.kind}">${inner}</div>`; };
   const links = [...(A.links || [])]; if (NEIGHBORHOOD_URL && !links.some(l => l.url === NEIGHBORHOOD_URL)) links.unshift({ name:'Neighborhood', url:NEIGHBORHOOD_URL });
   const empty = !A.located && !A.feeds.length && !A.items.length;
@@ -813,8 +859,11 @@ function renderAround() {
     ${links.length ? `<div class="applinks">${links.map(l => `<a class="chip" href="${esc(l.url)}" ${l.app ? `data-app="${esc(l.app)}"` : ''} target="_blank" rel="noopener">🏘️ ${esc(l.name)} ↗</a>`).join('')}</div>` : ''}
     ${S.aSetup && isAdmin() ? aroundSetup(A) : ''}
     ${empty ? `<div class="note">${isAdmin() ? 'Tap ⚙ Set up to choose your area: weather and emergency alerts, local safety news, and any local feeds you like.' : 'An admin can set up local alerts and news here.'}</div>` : ''}
+    ${S.aSetup ? '' : aroundSnoozeHtml(S.push)}
+    ${empty ? '' : `<div class="seg" style="margin:0 0 10px"><button data-atab="latest" class="${S.aTab !== 'history' ? 'on' : ''}">Latest</button><button data-atab="history" class="${S.aTab === 'history' ? 'on' : ''}">All history</button></div>`}
+    ${S.aTab === 'history' && !empty ? aroundHistHtml(row) : `
     ${A.updated ? `<div class="note" style="margin:0 0 8px">Newest first · updated ${esc(ago(A.updated))} · refreshes every minute while open</div>` : ''}
-    ${A.items.length ? A.items.map(row).join('') : empty ? '' : '<div class="empty">Nothing new nearby in the last week.</div>'}
+    ${A.items.length ? A.items.map(row).join('') : empty ? '' : '<div class="empty">Nothing new nearby in the last week.</div>'}`}
     <div class="note">Sources: US National Weather Service alerts, police and city alerts posted to Nixle for your town, a local news search for your town, the feeds you add and alert texts forwarded from your phones. Tap a post to open the original. Posts inside neighborhood apps stay in those apps (they don't offer a feed); the buttons at the top open those apps, already signed in. Your location stays on the home computer, rounded to about 1 km.</div>`;
   $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
   // Neighborhood buttons open the installed app (signed in); if it doesn't open, a link to the
@@ -829,6 +878,10 @@ function renderAround() {
   });
   const su = $('asetup'); if (su) su.onclick = () => { S.aSetup = !S.aSetup; S.aMsg = ''; render(); };
   if (S.aSetup) wireAroundSetup(A);
+  wireAroundSnooze(S.push, () => { if (S.view === 'around') render(); });
+  document.querySelectorAll('[data-atab]').forEach(b => b.onclick = () => { S.aTab = b.dataset.atab; render(); if (S.aTab === 'history') loadAroundHist(); });
+  document.querySelectorAll('[data-ahf]').forEach(b => b.onclick = () => { S.aHf = b.dataset.ahf; render(); });
+  const hq = $('ahq'); if (hq) hq.oninput = () => { S.aHq = hq.value; clearTimeout(S.aHqT); S.aHqT = setTimeout(() => { const at = hq.selectionStart; render(); const n = $('ahq'); if (n) { n.focus(); n.setSelectionRange(at, at); } }, 250); };
 }
 function aroundSetup(A) {
   return `<div class="opt" style="display:block">
@@ -902,7 +955,7 @@ const pushDiag = P => { const ios = (navigator.userAgent.match(/OS (\d+[_\d]*) l
 const PUSH_SHORT = { doorbell:'🔔 Doorbell', person:'👤 People', vehicle:'🚗 Vehicles', animal:'🐾 Animals', motion:'🏃 Motion', around:'🏘️ Local alerts', system:'🛠️ System' };
 const fmtHM = hm => { const [h, m] = hm.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return fmtTime(d.getTime()); };
 const PUSH_KINDS = [['doorbell', '🔔 Doorbell presses'], ['person', '👤 People'], ['vehicle', '🚗 Moving vehicles'], ['animal', '🐾 Animals'],
-  ['motion', '🏃 Any motion', 'Can be a lot. Follows each camera\'s "plain motion" setting.'], ['around', '🏘️ Local safety', 'Break-ins, theft, suspicious activity and other danger nearby, plus severe weather. Lost-pet and everyday posts stay in Around you.'], ['system', '🛠️ System health', 'A camera offline or low on battery, the drive unplugged, a backup failing, or anything restarted on its own.']];
+  ['motion', '🏃 Any motion', 'Can be a lot. Follows each camera\'s "plain motion" setting.'], ['around', '🏘️ Local safety', 'Break-ins, theft, suspicious activity and other danger nearby, police and city alerts, and severe weather. Lost-pet and everyday posts stay in Around you. Can be snoozed on its own.'], ['system', '🛠️ System health', 'A camera offline or low on battery, the drive unplugged, a backup failing, or anything restarted on its own.']];
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const pushPost = async (what, body) => { const r = await fetch('/api/push/' + what, { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || (j.errors && j.errors[0]) || 'failed'); return j; };
@@ -941,6 +994,7 @@ function renderNotify() {
       : `<div class="ctlrow"><button class="chip" data-pause="1">⏸ Pause 1 hour</button><button class="chip" data-pause="morning">⏸ Pause until 7 AM</button></div>`}
       <h2 class="sec">Send me</h2>
       ${PUSH_KINDS.map(([k, t, sub]) => `<div class="setrow"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><button class="switch ${P.prefs[k] ? 'on' : ''}" data-pk="${k}" aria-label="${t}"></button></div>`).join('')}
+      ${P.prefs.around ? aroundSnoozeHtml(P) : ''}
       <div class="note">Doorbell presses, people and animals arrive within seconds: the home computer checks the live picture while it records, using each camera's zones and sensitivity. Vehicles take a minute or two longer (it waits for the clip to tell parked from moving).</div>
       ${names.length ? `<h2 class="sec">From these cameras</h2>
       ${names.map(n => `<div class="setrow"><span>${esc(n)}</span><button class="switch ${cams[n] === false ? '' : 'on'}" data-pcam="${esc(n)}" aria-label="${esc(n)}"></button></div>`).join('')}` : ''}
@@ -979,6 +1033,7 @@ function renderNotify() {
     save({ pauseUntil:d.getTime() });
   });
   const res = $('presume'); if (res) res.onclick = () => save({ pauseUntil:0 });
+  wireAroundSnooze(P, () => { if (S.view === 'notify') renderNotify(); });
   const Qn = () => ({ ...(P.prefs.quiet || {}) });
   const qon = $('pqon'); if (qon) qon.onclick = () => save({ quiet:{ ...Qn(), on:!Qn().on } });
   ['pqfrom', 'pqto'].forEach(id => { const s = $(id); if (s) s.onchange = () => save({ quiet:{ ...Qn(), [id === 'pqfrom' ? 'from' : 'to']:s.value } }); });

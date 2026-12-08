@@ -79,8 +79,20 @@ The home computer fetches everything, so phones never contact these sites.
    setup screen).
 
 The feed refreshes every minute while it is open. Weather is checked every minute and the other
-sources about every 5 minutes. Break-ins, theft, suspicious activity and other danger send a phone
-alert at any hour. Everyday posts stay in the feed without a buzz.
+sources about every 5 minutes.
+
+**Smart alerts.** Break-ins, theft, suspicious activity and other danger, police and city alerts
+marked urgent, and severe weather send a phone alert at any hour. Lost-pet and everyday posts stay
+in the feed without a buzz. Each phone turns these on or off under ☰ → Notifications → Local safety.
+
+**Snooze just the neighborhood.** At the top of Around you (and under Notifications), choose
+1 hour, until 7 AM, 1 day or 1 week. Only neighborhood alerts pause on that phone. Doorbell,
+people and motion alerts keep coming.
+
+**All history.** Every post the home computer has seen is kept for a year, alerts on or off. Open
+Around you → **All history** to search everything, or filter it to safety posts, posts that alerted
+phones, police and city, news, weather, texts or feeds. It is stored in
+`~/homecam/around-history.json` on the home computer.
 
 To set this up by hand, the same settings live in `~/homecam/around.json` on the home computer
 (`lat`, `lon`, `place`, `state`, the source switches, `feeds` and `links`, where each link has a

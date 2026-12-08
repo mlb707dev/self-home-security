@@ -607,6 +607,9 @@ http.createServer(async (req, res) => {
       } catch { json(res, 400, { error: 'bad json' }); }
     });
   }
+  if (url.pathname === '/api/around/history' && req.method === 'GET') {
+    return json(res, 200, { items: around.history() });
+  }
   if (url.pathname === '/api/around' && req.method === 'GET') {
     return around.feed(url.searchParams.get('fresh') === '1' && admin)
       .then(d => json(res, 200, d)).catch(e => json(res, 200, { ...around.config(), items: [], errors: [String(e.message || e)] }));
@@ -883,6 +886,7 @@ setInterval(async () => {
       if (!seenOnce('a|' + i.title) || !NOTE.aroundReady) continue;
       const icon = i.kind === 'alert' ? '⚠️ ' : '🚨 ';
       notify('around', { title: icon + i.title.slice(0, 80), body: (i.detail || i.source || '').slice(0, 160), url: '/#/around', tag: 'alert' }, 'alert|' + i.title, 0, null, { link: i.link || null });
+      try { around.markAlerted(i); } catch {}
     }
     NOTE.aroundReady = true;   // posts already there at start-up are not re-sent
   } catch {}

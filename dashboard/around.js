@@ -19,6 +19,7 @@ const path = require('path');
 const DIR = process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam');
 const FILE = path.join(DIR, 'around.json');
 const INBOX = path.join(DIR, 'around-inbox.json');
+const HIST = path.join(DIR, 'around-history.json');   // every post ever seen, kept a year
 const UA = 'self-led-home-security-dashboard (personal home use)';
 const TTL = 60e3;
 const SRC_TTL = { weather: 60e3, news: 5 * 60e3, nixle: 5 * 60e3, feed: 5 * 60e3 };
@@ -180,6 +181,7 @@ async function build() {
   const list = items.filter(i => (i.kind === 'alert' || !i.time || i.time > (i.kind === 'official' ? monthAgo : weekAgo)) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
     .sort((a, b) => (b.time || 0) - (a.time || 0))
     .slice(0, 80);
+  try { remember(list); } catch (e) { errors.push('history: ' + e.message); }
   return { ...publicCfg(cfg), items: list, errors, updated: Date.now() };
 }
 
@@ -191,6 +193,32 @@ async function feed(force) {
   p.gen = g; pending = p;
   return p;
 }
+
+// ---- history: every post the feed has shown, kept a year, whether or not anyone was alerted ----
+let hist = null;
+const hkey = i => (i.kind + '|' + i.title).toLowerCase();
+function readHist() { if (!hist) { try { hist = JSON.parse(fs.readFileSync(HIST, 'utf8')); } catch { hist = []; } } return hist; }
+function saveHist() { fs.writeFileSync(HIST + '.tmp', JSON.stringify(hist), { mode: 0o600 }); fs.renameSync(HIST + '.tmp', HIST); }
+// Add new posts (with why it would alert, if it would). Returns how many were new.
+function remember(items) {
+  const h = readHist(), have = new Set(h.map(hkey)), now = Date.now();
+  let added = 0;
+  for (const i of items) {
+    if (have.has(hkey(i))) continue;
+    have.add(hkey(i));
+    const why = i.kind === 'alert' ? 'weather' : i.kind === 'official' && i.level === 'alert' ? 'official' : safety(i);
+    h.push({ kind: i.kind, title: i.title, detail: i.detail || undefined, source: i.source || undefined, link: i.link || undefined,
+      level: i.level || undefined, time: i.time || now, seen: now, safety: why || undefined });
+    added++;
+  }
+  if (!added) return 0;
+  const cutoff = now - 365 * 864e5;
+  hist = h.filter(x => x.seen > cutoff).sort((a, b) => b.time - a.time).slice(0, 8000);
+  saveHist();
+  return added;
+}
+function markAlerted(i) { const h = readHist(), k = hkey(i), x = h.find(y => hkey(y) === k); if (x && !x.alerted) { x.alerted = Date.now(); saveHist(); } }
+const history = () => readHist();
 
 // Which local posts are worth a phone alert: crime, suspicious activity and danger, any hour.
 // Pet posts (lost / found / missing animals) never alert, unless an animal attacked someone.
@@ -204,4 +232,4 @@ function safety(i) {
   return m ? m[0].toLowerCase() : null;
 }
 
-module.exports = { feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed, parseNixle, safety };
+module.exports = { feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed, parseNixle, safety, history, markAlerted };

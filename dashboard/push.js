@@ -48,6 +48,8 @@ function cleanPrefs(p) {
   out.quiet = { on: q.on === true, from: HHMM.test(q.from) ? q.from : '22:00', to: HHMM.test(q.to) ? q.to : '07:00',
     allow: (Array.isArray(q.allow) ? q.allow : ['doorbell', 'person', 'around']).filter(k => KINDS.includes(k)) };
   out.pauseUntil = typeof p.pauseUntil === 'number' && p.pauseUntil > Date.now() ? Math.min(p.pauseUntil, Date.now() + 7 * 864e5) : 0;
+  // snooze for neighborhood alerts only; camera alerts keep coming
+  out.aroundPauseUntil = typeof p.aroundPauseUntil === 'number' && p.aroundPauseUntil > Date.now() ? Math.min(p.aroundPauseUntil, Date.now() + 30 * 864e5) : 0;
   return out;
 }
 const mins = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
@@ -61,6 +63,7 @@ function wants(prefs, kind, camera, now) {
   if (!prefs || !prefs[kind]) return false;
   if (kind !== 'around' && camera && prefs.cams && prefs.cams[camera] === false) return false;
   if (prefs.pauseUntil && prefs.pauseUntil > now) return false;
+  if (kind === 'around' && prefs.aroundPauseUntil && prefs.aroundPauseUntil > now) return false;
   // system health: the watchdog itself holds routine news until the daytime, so quiet hours don't apply
   if (kind !== 'system' && inQuiet(prefs.quiet, now) && !prefs.quiet.allow.includes(kind)) return false;
   return true;
