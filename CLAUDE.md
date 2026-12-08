@@ -35,7 +35,7 @@ was not verified and ask the owner to check on their phone after the update land
 - `dashboard/labeler.js` – downloads camera recordings and labels people / vehicles / animals on-device
 - `dashboard/talk.js` – two-way audio through the camera speaker
 - `dashboard/camsettings.js` – per-camera zones, sensitivity, what shows in the timeline, recording length
-- `dashboard/around.js` – "Around you": newest-first feed of weather alerts, Nixle police/city alerts for the town, local safety news and added RSS feeds (rebuilt every minute, per-source intervals; news and Nixle posts kept only if they name the town or a `localTerms` word from around.json, history filtered the same way); every post kept a year in `~/homecam/around-history.json` (All history tab); each phone can snooze neighborhood alerts alone (`aroundPauseUntil`) (location only in `~/homecam/around.json`); only reports of crime, suspicious activity or danger trigger a phone alert
+- `dashboard/around.js` – "Around you": newest-first feed of weather alerts, Nixle police/city alerts for the town, local safety news and added RSS feeds (rebuilt every minute, per-source intervals; news and Nixle posts kept only if they name the town or a `localTerms` word from around.json, history filtered the same way); every post kept a year in `~/homecam/around-history.json` (All history tab); each phone can snooze neighborhood alerts alone (`snooze.around`); weather alerts only at Severe/Extreme (location only in `~/homecam/around.json`); only reports of crime, suspicious activity or danger trigger a phone alert
 - `dashboard/recorder.js` – this computer's own recordings: motion / doorbell → stream → clip (labelled, archived)
 - `dashboard/cloud.js` – offsite backup, first in line: every clip encrypted and sent to S3-compatible storage as it lands (settings and key only in `~/homecam/`)
 - `dashboard/archive.js` – copies every clip and nightly settings to an external drive (path only in `~/homecam/archive.json`)
@@ -44,7 +44,7 @@ was not verified and ask the owner to check on their phone after the update land
 - `dashboard/sw.js` – service worker that shows those notifications and opens the right screen
 - `scripts/`, `launchd/` – install scripts and background jobs for the home computer
 - `scripts/cloud-restore.js` – opens downloaded cloud backup files with the recovery key
-- `scripts/privacy-check.js` – blocks personal details from reaching this public repo
+- `scripts/privacy-check.js` – blocks personal details from reaching this public repo. It scans the committed tree, so run it after `git commit` and before `git push` (a local pre-push hook can run it)
 - `docs/` – setup guides
 
 ## Product rules
@@ -52,6 +52,7 @@ was not verified and ask the owner to check on their phone after the update land
 - Security first: anything that can sound a siren or open a microphone is off by default and
   needs press-and-hold or an explicit toggle.
 - Live view must be obvious when on (badge, red bar) and stops by itself when unattended.
+- Never reload the page for an update while a recording, sheet, full view or menu is open.
 - Recordings and live view must never look alike.
 - Phone-first: test layouts at 375 px wide.
 - Speed and coverage scorecard: `perf()` in `dashboard/server.js` (`/api/perf`, admin; phones post live start times to `/api/perf/live`); data in `~/homecam/live-times.json` and `~/homecam/perf-history.json`. Watchdog sends camera-down details (`info`) so the alert opens a status card. The service worker posts `{open:url}` to an open page (iPhone web apps cannot be navigated from the worker).

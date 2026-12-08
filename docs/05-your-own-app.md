@@ -66,10 +66,11 @@ The home computer fetches everything, so phones never contact these sites.
 2. Tap **📍 Use this phone's location**. It is rounded to about 1 km and kept only on the home
    computer. This fills in your town, which the other sources use.
 3. Choose the sources:
-   - **⚠️ Weather and emergency alerts** from the US National Weather Service.
+   - **⚠️ Weather and emergency alerts** from the US National Weather Service, warnings only
+     (severe or extreme); everyday advisories are left out.
    - **🚓 Police and city alerts** posted to [Nixle](https://local.nixle.com) by agencies in your
      town. Many US police departments post road closures, evacuations and safety notices there.
-   - **📰 Local safety news** for your town.
+   - **📰 Local safety news** for your town (optional; switch it off to keep the feed to alerts only).
    - **Local feeds**: add any RSS feed (city news, school district, local paper).
 4. Under **Only very local**, add your neighborhood, nearby streets, parks or schools. News and
    police posts show only when they name your town or one of these words, so regional stories

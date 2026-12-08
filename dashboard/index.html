@@ -137,6 +137,8 @@
   .fsbtn { position:absolute; top:8px; left:8px; z-index:4; width:40px; height:40px; border-radius:10px; border:0; background:rgba(0,0,0,.55); color:#fff; font-size:20px; line-height:1; cursor:pointer; }
   .hero .fsbtn { left:auto; right:8px; }
   .bigview .fsbtn { display:none; }
+  .vbar { position:absolute; top:8px; left:8px; z-index:4; display:flex; gap:6px; } .vbar button { min-width:40px; height:36px; border-radius:18px; border:0; background:rgba(0,0,0,.6); color:#fff; font-size:15px; font-weight:700; padding:0 10px; } .vbar button.on { background:var(--blue); }
+  .bigview .vbar { top:max(12px, env(safe-area-inset-top)); }
   .bigview .bigx { display:block; position:absolute; top:max(12px, env(safe-area-inset-top)); right:12px; z-index:3; width:44px; height:44px; border-radius:50%; border:0; background:rgba(0,0,0,.6); color:#fff; font-size:20px; }
   .recbadge { display:inline-block; font-size:11px; font-weight:800; letter-spacing:.04em; color:#cfd6e4; background:#2b3140; border-radius:6px; padding:3px 8px; margin-bottom:6px; }
   .camtabs { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 8px; }
@@ -894,7 +896,8 @@ function renderAround() {
   const viaText = i => { const t = `${i.title} ${i.detail || ''} ${i.source || ''}`;
     const l = (A.links || []).find(l => { const w = String(l.name || '').split(/\s+/)[0].replace(/[^\p{L}\p{N}]/gu, ''); return w.length > 2 && new RegExp('\\b' + w + '\\b', 'iu').test(t); });
     return l ? l.name : /nixle|888777/i.test(t) ? 'Nixle' : 'Text'; };
-  const tag = i => ({ alert:'National Weather Service', official:'Nixle', news:'Google News' })[i.kind] || (i.kind === 'text' ? viaText(i) + ' · forwarded text' : 'Feed');
+  // one short label per post: where it came from, in the household's own terms
+  const tag = i => ({ alert:'Weather', official:'Police', news:'News' })[i.kind] || (i.kind === 'text' ? viaText(i) : i.source || 'Feed');
   const site = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
   const row = i => { const inner = `<span class="i">${icon[i.kind] || '📰'}</span><div style="min-width:0"><span class="atag ${i.kind}">${esc(tag(i))}</span><b>${esc(i.title)}</b><span>${esc(i.source || '')}${i.time ? ' · ' + ago(i.time) : ''}${i.until ? ' · until ' + dayLabel(i.until) + ' ' + fmtTime(i.until) : ''}</span>${i.detail ? `<span style="display:block">${esc(i.detail)}</span>` : ''}${i.alerted ? '<span class="atag alert" style="display:table;margin-top:6px">🔔 Alerted phones</span>' : i.safety ? `<span class="atag text" style="display:table;margin-top:6px">🚨 ${esc(i.safety)}</span>` : ''}${i.link ? `<span class="open">${i.kind === 'news' ? 'Read the full story' : 'Open on ' + esc(site(i.link))} ↗</span>` : ''}</div>`;
     return i.link ? `<a class="arow ${i.kind}" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<div class="arow ${i.kind}">${inner}</div>`; };
@@ -1375,7 +1378,7 @@ function videoControls(v, soundBtn, speedEl, layer) {
   });
   const up = e => {
     clearTimeout(t);
-    if (fast) { fast = false; v.playbackRate = 1; speedEl.classList.remove('on'); }
+    if (fast) { fast = false; v.playbackRate = +(v.dataset.rate || 1); speedEl.classList.remove('on'); }
     else if (e.type === 'pointerup' && !moved && Date.now() - downAt < 250) {
       const box = layer.getBoundingClientRect(), side = e.clientX - box.left > box.width / 2 ? 1 : -1, now = Date.now();
       if ((now - lastTap < 300 || skipEl.classList.contains('on')) && side === lastSide) { clearTimeout(tapT); tapT = null; skip(side); lastTap = now; return; }
@@ -1407,8 +1410,9 @@ function openClip(e, set, start) {
     <div class="recbadge">⏺ RECORDING · not live</div>
     <h3 id="vtitle"></h3><p id="vsub"></p>
     ${set.length > 1 ? `<div class="camtabs">${set.map((x, i) => `<button class="tog" data-i="${i}">${esc(x.camera)}</button>`).join('')}</div>` : ''}
-    <div class="vwrap"><video id="vid" controls playsinline autoplay muted preload="auto"></video><div class="holdlayer" id="vlayer"></div><div class="speed" id="vspeed">2× ▶▶</div></div>
-    <div class="ctlrow"><button class="tog" id="vsound">🔇 Sound off</button><button class="tog" id="vfull">⛶ Full screen</button>${navigator.share ? '<button class="tog" id="vshare">⤴ Share</button>' : ''}<span class="note" style="margin:0;padding:6px 10px">Hold for 2× · double-tap a side to skip 10 s · swipe down to close</span></div>
+    <div class="vwrap"><video id="vid" controls playsinline autoplay muted preload="auto"></video><div class="holdlayer" id="vlayer"></div><div class="speed" id="vspeed">2× ▶▶</div>
+      <div class="vbar"><button id="vpp" aria-label="Pause">⏸</button><button id="v2x" aria-label="Double speed">2×</button><button id="vbig" aria-label="Full view">⛶</button></div></div>
+    <div class="ctlrow"><button class="tog" id="vsound">🔇 Sound off</button><button class="tog" id="vfull">⛶ Full screen</button>${navigator.share ? '<button class="tog" id="vshare">⤴ Share</button>' : ''}<span class="note" style="margin:0;padding:6px 10px">Tap to pause · hold for 2× · double-tap a side to skip 10 s · swipe down to close</span></div>
     <div id="vmsg" class="note" style="margin-top:8px">Loading the recording…</div>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="big-btn dark" id="vcam" style="margin:0"></button><button class="big-btn dark" id="vclose" style="margin:0">Close</button></div></div>`;
   document.body.appendChild(bg);
@@ -1426,7 +1430,18 @@ function openClip(e, set, start) {
     v.play().catch(() => {});
   };
   videoControls(v, $('vsound'), $('vspeed'), $('vlayer'));
-  $('vfull').onclick = () => fullScreen(v); fsButton(v);
+  // On-picture buttons, also in full view: play/pause, 2× (stays on until tapped again), full/small view.
+  const vw = v.parentElement, pp = $('vpp'), x2 = $('v2x'), big = $('vbig');
+  const paintBar = () => { pp.textContent = v.paused ? '▶' : '⏸'; x2.classList.toggle('on', v.dataset.rate === '2');
+    const full = vw.classList.contains('bigview') || !!(document.fullscreenElement || document.webkitFullscreenElement); big.textContent = full ? '🗗' : '⛶'; big.setAttribute('aria-label', full ? 'Small view' : 'Full view'); };
+  [pp, x2, big].forEach(b => { b.addEventListener('pointerdown', ev => ev.stopPropagation()); });
+  pp.onclick = ev => { ev.stopPropagation(); v.paused ? v.play().catch(() => {}) : v.pause(); };
+  x2.onclick = ev => { ev.stopPropagation(); v.dataset.rate = v.dataset.rate === '2' ? '1' : '2'; v.playbackRate = +v.dataset.rate; if (v.paused) v.play().catch(() => {}); paintBar(); };
+  big.onclick = ev => { ev.stopPropagation(); fullScreen(v); setTimeout(paintBar, 50); setTimeout(paintBar, 800); };
+  ['play', 'pause', 'ratechange'].forEach(x => v.addEventListener(x, paintBar));
+  new MutationObserver(paintBar).observe(vw, { attributes:true, attributeFilter:['class'] });
+  document.addEventListener('fullscreenchange', paintBar);
+  $('vfull').onclick = () => { fullScreen(v); setTimeout(paintBar, 800); };
   const sh = $('vshare');
   if (sh) sh.onclick = async () => {
     // Nothing leaves this app unless you pick where to send it in your phone's share sheet.
@@ -1741,7 +1756,7 @@ async function load() {
     const dv = await rd.json();
     S.devices = dv.devices || []; S.linked = !!dv.linked;
     // an update was installed while this page sat open: load the new page (never mid live view or mid edit)
-    if (dv.v) { if (S.v && S.v !== dv.v && !S.liveOn && !S.view && !editing()) { location.reload(); return; } S.v = S.v || dv.v; }
+    if (dv.v) { if (S.v && S.v !== dv.v && !S.liveOn && !S.view && !editing() && !document.querySelector('.sheetbg, .bigview, .drawer')) { location.reload(); return; } S.v = S.v || dv.v; }   // never while a recording, sheet or menu is open
     loadSirens();
     if (!S.aroundAt || Date.now() - S.aroundAt > 5 * 60e3) loadAround();
     if (!S.me) { try { S.me = await (await fetch('/api/me', { cache:'no-store' })).json(); maybeWelcome(); } catch {} }

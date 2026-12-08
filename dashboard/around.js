@@ -169,6 +169,7 @@ async function build() {
     const out = [];
     for (const f of (j.features || []).slice(0, 20)) {
       const p = f.properties || {};
+      if (!/^(severe|extreme)$/i.test(p.severity || '')) continue;   // warnings only; everyday advisories are noise
       out.push({ kind: 'alert', title: String(p.headline || p.event || 'Weather alert').slice(0, 200), detail: (d => d.length > 140 ? d.slice(0, 140).replace(/[;,]?\s*\S*$/, '') + '…' : d)(String(p.areaDesc || '')),
         severity: p.severity || '', link: okUrl(p['@id'] || f.id) || 'https://alerts.weather.gov/', source: 'National Weather Service',
         time: Date.parse(p.sent || p.effective) || null, until: Date.parse(p.ends || p.expires) || null });

@@ -59,3 +59,10 @@ example only neighborhood alerts, keeping motion) or everything from that camera
 long: 1 hour, until 7 AM, 1 day or 1 week. Only that phone goes quiet; everything is still
 recorded and listed in the app. A snoozed item shows **Resume** in Notifications until it ends.
 
+## Watching a recording
+
+Tap the picture to pause or play. The buttons on the picture are ⏸/▶, **2×** (stays on until
+tapped again) and ⛶ full view / 🗗 back to the small view; they stay on screen in full view.
+Holding the picture plays at 2× while held, and a double tap on either side skips 10 seconds.
+An update installed while you watch waits until you close the recording.
+
