@@ -70,6 +70,14 @@ The home computer fetches everything, so phones never contact these sites.
      (severe or extreme); everyday advisories are left out.
    - **🚓 Police and city alerts** posted to [Nixle](https://local.nixle.com) by agencies in your
      town. Many US police departments post road closures, evacuations and safety notices there.
+     Some towns rarely post, so the sources below fill in.
+   - **🚔 CHP incidents nearby** (California): collisions, hit-and-runs, fires, pursuits and police
+     activity within about 4 km, from the California Highway Patrol's public incident feed. Debris,
+     breakdowns and assists are left out. Only danger (fire, shots, pursuit, wrong-way driver,
+     hit-and-run) buzzes phones; collisions show quietly.
+   - **🔥 Wildfires** (California): CAL FIRE active fires within 40 km; phones buzz within 15 km.
+   - **🌐 Earthquakes**: USGS, magnitude 3 or more within 60 km; phones buzz at 4.5 or more within
+     40 km.
    - **📰 Local safety news** for your town (off unless you switch it on: news sites mostly cover the
      wider area, so the feed stays to police, city and severe weather alerts).
    - **Local feeds**: add any RSS feed (city news, school district, local paper).

@@ -968,8 +968,8 @@ setInterval(async () => {
     const d = await around.feed();
     if (!push.count()) { NOTE.aroundReady = true; return; }
     for (const i of d.items) {
-      if (i.kind === 'text') continue;   // texts alert the moment they arrive (see /api/around/inbox)
-      const hit = i.kind === 'alert' ? 'weather' : i.kind === 'official' && i.level === 'alert' ? 'official' : around.safety(i);
+      if (i.kind === 'text' || i.past) continue;   // texts alert the moment they arrive (see /api/around/inbox); past posts already had their turn
+      const hit = around.alertWhy(i);
       if (!hit || (i.time && Date.now() - i.time > 6 * 36e5)) continue;
       if (!seenOnce('a|' + i.title) || !NOTE.aroundReady) continue;
       const icon = i.kind === 'alert' ? '⚠️ ' : '🚨 ';

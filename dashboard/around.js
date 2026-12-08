@@ -22,7 +22,7 @@ const INBOX = path.join(DIR, 'around-inbox.json');
 const HIST = path.join(DIR, 'around-history.json');   // every post ever seen, kept a year
 const UA = 'self-led-home-security-dashboard (personal home use)';
 const TTL = 60e3;
-const SRC_TTL = { weather: 60e3, news: 5 * 60e3, nixle: 5 * 60e3, feed: 5 * 60e3 };
+const SRC_TTL = { weather: 60e3, news: 5 * 60e3, nixle: 5 * 60e3, feed: 5 * 60e3, chp: 60e3, quakes: 5 * 60e3, fires: 10 * 60e3 };
 const srcCache = new Map();   // source key -> { at, items }: a source that fails keeps its last good posts
 async function source(key, ttl, fn) {
   const c = srcCache.get(key);
@@ -33,8 +33,9 @@ async function source(key, ttl, fn) {
 let cache = { at: 0, data: null }, pending = null, gen = 0;   // gen: bumped on every change, so an older fetch never overwrites it
 
 function readCfg() {
-  try { return { weather: true, news: false, nixle: true, feeds: [], links: [], ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; }
-  catch { return { weather: true, news: false, nixle: true, feeds: [], links: [] }; }
+  const D = { weather: true, news: false, nixle: true, chp: true, quakes: true, fires: true, feeds: [], links: [] };
+  try { return { ...D, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; }
+  catch { return D; }
 }
 const okUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : null; } catch { return null; } };
 // An app link such as name:// (never a web, script or file address).
@@ -50,6 +51,7 @@ function localTerms(cfg) {
 }
 const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function isLocal(i, terms) {
+  if (i.km != null) return true;   // already chosen by distance from the home's area
   if (!['news', 'official'].includes(i.kind) || !terms.length) return true;
   const t = `${i.title} ${i.detail || ''} ${i.kind === 'official' ? i.source || '' : ''}`;
   return terms.some(w => new RegExp('(^|[^\\p{L}])' + esc(w) + '($|[^\\p{L}])', 'iu').test(t));
@@ -69,6 +71,9 @@ async function setConfig(input) {
     weather: input.weather !== false,
     news: input.news === true,   // off unless asked for: news sites are rarely about your street
     nixle: input.nixle !== false,
+    chp: input.chp !== false,
+    quakes: input.quakes !== false,
+    fires: input.fires !== false,
     feeds: (Array.isArray(input.feeds) ? input.feeds : cur.feeds).slice(0, 10)
       .map(f => ({ name: String(f && f.name || '').replace(/[^\p{L}\p{N} .,'&()-]/gu, '').trim().slice(0, 40), url: okUrl(f && f.url) }))
       .filter(f => f.url).map(f => ({ ...f, name: f.name || new URL(f.url).hostname })),
@@ -97,7 +102,7 @@ async function setConfig(input) {
   cache = { at: 0, data: null }; srcCache.clear(); gen++;
   return publicCfg(cfg);
 }
-const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, nixle: c.nixle !== false, localTerms: c.localTerms || [], town: townWord(c.place) || null, feeds: c.feeds, links: (c.links || []).map(l => ({ ...l, app: okApp(l.app) || undefined })), texts: readInbox().length });
+const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, nixle: c.nixle !== false, chp: c.chp !== false, quakes: c.quakes !== false, fires: c.fires !== false, localTerms: c.localTerms || [], town: townWord(c.place) || null, feeds: c.feeds, links: (c.links || []).map(l => ({ ...l, app: okApp(l.app) || undefined })), texts: readInbox().length });
 
 // ---- forwarded alert texts ----
 function readInbox() { try { return JSON.parse(fs.readFileSync(INBOX, 'utf8')); } catch { return []; } }
@@ -161,6 +166,39 @@ function parseNixle(html) {
   return out;
 }
 
+// Distance in km between two points (close enough for a few dozen km).
+function dist(a, b, c, d) { const r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r; return Math.hypot(x, y) * 6371; }
+const CHP_KM = 4, QUAKE_KM = 60, FIRE_KM = 40;
+// CHP's statewide incident feed (media.chp.ca.gov/sa_xml/sa.xml): every open call with a
+// position. Kept: collisions, hit-and-runs, fires, wrong-way drivers, pursuits, shots and police
+// activity within a few km of the home's area. Debris, breakdowns and assists are left out.
+const CHP_KEEP = /collision|hit and run|hit & run|fire|wrong way|pursuit|shot|shooting|police|sig ?alert|pedestrian|\bped\b|dui|reckless|road closure|hard closure|felony|evacuat/i;
+const CHP_BUZZ = /hit and run|hit & run|fire|wrong way|pursuit|shot|shooting|felony|evacuat/i;
+function laTime(s) {   // "Dec  7 2026  7:31PM", California time
+  const m = /([A-Za-z]{3})\s+(\d+)\s+(\d{4})\s+(\d+):(\d+)\s*([AP]M)/.exec(s || ''); if (!m) return null;
+  const mon = 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[1]) / 3; let h = +m[4] % 12 + (m[6] === 'PM' ? 12 : 0);
+  const guess = Date.UTC(+m[3], mon, +m[2], h, +m[5]);
+  const off = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', timeZoneName: 'shortOffset' }).formatToParts(new Date(guess)).find(p => p.type === 'timeZoneName').value;
+  const o = /GMT([+-]\d+)/.exec(off); return guess - (o ? +o[1] : -8) * 36e5;
+}
+function parseChp(xml, lat, lon, maxKm) {
+  const g = (x, t) => ((new RegExp('<' + t + '>"?([^<"]*)"?</' + t + '>')).exec(x) || [])[1] || '';
+  const out = [], seen = new Set();
+  for (const m of xml.matchAll(/<Log ID\s*=\s*"([^"]+)">([\s\S]*?)<\/Log>/g)) {
+    const x = m[2], ll = g(x, 'LATLON').split(':');
+    if (ll.length !== 2 || !+ll[0]) continue;
+    const km = dist(lat, lon, ll[0] / 1e6, -ll[1] / 1e6);
+    if (km > maxKm || seen.has(m[1])) continue;
+    const type = g(x, 'LogType').replace(/^\d+[A-Z]?-/, '').replace(/\bTrfc\b/g, 'Traffic').replace(/\bInj\b/g, 'Injury').replace(/\bUnkn\b/g, 'Unknown').replace(/\bNo Inj/g, 'No Injury').trim();
+    if (!CHP_KEEP.test(type)) continue;
+    seen.add(m[1]);
+    const where = [g(x, 'Location'), g(x, 'LocationDesc')].filter(Boolean).join(' ').slice(0, 100);
+    out.push({ kind: 'official', tag: 'Police', title: `${type}${where ? ' · ' + where : ''}`.slice(0, 200), detail: `${km < 1 ? 'Under 1' : 'About ' + Math.round(km)} km from your area · reported to CHP`,
+      source: 'CHP', link: 'https://cad.chp.ca.gov/', time: laTime(g(x, 'LogTime')), km: Math.round(km * 10) / 10, level: 'advisory', quiet: !CHP_BUZZ.test(type) });
+  }
+  return out;
+}
+
 async function build() {
   const cfg = readCfg(), items = [], errors = [];
   const jobs = [];
@@ -187,6 +225,32 @@ async function build() {
     const html = await (await get(`https://local.nixle.com/city/${cfg.state.toLowerCase()}/${slug}/`, 'text/html')).text();
     return parseNixle(html.slice(0, 3e6));
   }).then(x => items.push(...x)).catch(e => errors.push('police and city alerts: ' + e.message)));
+  const here = cfg.lat != null;
+  if (here && cfg.chp !== false && /^ca$/i.test(cfg.state || '')) jobs.push(source('chp', SRC_TTL.chp, async () => {
+    const xml = await (await get('https://media.chp.ca.gov/sa_xml/sa.xml', 'application/xml, text/xml')).text();
+    return parseChp(xml.slice(0, 5e6), cfg.lat, cfg.lon, CHP_KM);
+  }).then(x => items.push(...x)).catch(e => errors.push('CHP incidents: ' + e.message)));
+  if (here && cfg.quakes !== false) jobs.push(source('quakes', SRC_TTL.quakes, async () => {
+    const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+    const j = await (await get(`https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=${cfg.lat}&longitude=${cfg.lon}&maxradiuskm=${QUAKE_KM}&minmagnitude=3&starttime=${since}`, 'application/geo+json')).json();
+    return (j.features || []).slice(0, 20).map(f => { const p = f.properties || {}, c = (f.geometry || {}).coordinates || [];
+      const km = c.length ? Math.round(dist(cfg.lat, cfg.lon, c[1], c[0])) : null;
+      return { kind: 'official', tag: 'Quake', title: `Earthquake M${(+p.mag).toFixed(1)}${p.place ? ' · ' + String(p.place).slice(0, 100) : ''}`, detail: km != null ? `About ${km} km from your area` : '',
+        source: 'USGS', link: okUrl(p.url) || 'https://earthquake.usgs.gov/', time: p.time || null, km, level: p.mag >= 4.5 && km < 40 ? 'alert' : 'advisory', quiet: !(p.mag >= 4.5 && km < 40) }; });
+  }).then(x => items.push(...x)).catch(e => errors.push('earthquakes: ' + e.message)));
+  if (here && cfg.fires !== false && /^ca$/i.test(cfg.state || '')) jobs.push(source('fires', SRC_TTL.fires, async () => {
+    const list = await (await get('https://www.fire.ca.gov/umbraco/api/IncidentApi/List?inactive=false', 'application/json')).json();
+    const out = [];
+    for (const f of Array.isArray(list) ? list : []) {
+      if (!isFinite(f.Latitude) || !isFinite(f.Longitude)) continue;
+      const km = Math.round(dist(cfg.lat, cfg.lon, +f.Latitude, +f.Longitude));
+      if (km > FIRE_KM) continue;
+      out.push({ kind: 'official', tag: 'Fire', title: `Wildfire: ${String(f.Name || 'Fire').slice(0, 80)}${f.AcresBurned ? ` · ${f.AcresBurned} acres` : ''}${f.PercentContained != null ? ` · ${f.PercentContained}% contained` : ''}`,
+        detail: `About ${km} km from your area${f.Location ? ' · ' + String(f.Location).slice(0, 80) : ''}`, source: 'CAL FIRE', link: okUrl(f.Url) || 'https://www.fire.ca.gov/incidents',
+        time: Date.parse(f.Updated || f.Started) || null, km, level: km <= 15 ? 'alert' : 'advisory', quiet: km > 15 });
+    }
+    return out;
+  }).then(x => items.push(...x)).catch(e => errors.push('wildfires: ' + e.message)));
   for (const f of cfg.feeds) jobs.push(source('feed|' + f.url, SRC_TTL.feed, async () => {
     const xml = await (await get(f.url, 'application/rss+xml, application/atom+xml, application/xml, text/xml')).text();
     return parseFeed(xml.slice(0, 3e6), f.name, 'feed').slice(0, 15);
@@ -201,7 +265,12 @@ async function build() {
     .sort((a, b) => (b.time || 0) - (a.time || 0))
     .slice(0, 80);
   try { remember(list); } catch (e) { errors.push('history: ' + e.message); }
-  return { ...publicCfg(cfg), items: list, errors, updated: Date.now() };
+  // Latest also keeps the past week's posts that have since dropped off their source (a CHP call
+  // closes within the hour), so the feed reads like a timeline, not only what is open right now.
+  const cur = new Set(list.map(i => i.title.toLowerCase()));
+  const past = history().filter(h => h.kind !== 'alert' && h.kind !== 'text' && (h.time || h.seen) > weekAgo && !cur.has(h.title.toLowerCase())).map(h => ({ ...h, past: true }));
+  const all = list.concat(past).sort((a, b) => (b.time || 0) - (a.time || 0)).slice(0, 80);
+  return { ...publicCfg(cfg), items: all, errors, updated: Date.now() };
 }
 
 async function feed(force) {
@@ -225,9 +294,9 @@ function remember(items) {
   for (const i of items) {
     if (have.has(hkey(i))) continue;
     have.add(hkey(i));
-    const why = i.kind === 'alert' ? 'weather' : i.kind === 'official' && i.level === 'alert' ? 'official' : safety(i);
+    const why = alertWhy(i);
     h.push({ kind: i.kind, title: i.title, detail: i.detail || undefined, source: i.source || undefined, link: i.link || undefined,
-      level: i.level || undefined, time: i.time || now, seen: now, safety: why || undefined });
+      level: i.level || undefined, tag: i.tag || undefined, km: i.km != null ? i.km : undefined, quiet: i.quiet || undefined, time: i.time || now, seen: now, safety: why || undefined });
     added++;
   }
   if (!added) return 0;
@@ -247,6 +316,12 @@ const history = () => { const c = readCfg(), terms = localTerms(c), off = { news
 const SAFETY = /\b(burglar\w*|robber\w*|robbed|break[- ]?ins?|broke in(to)?|breaking in(to)?|forced entry|attempted entry|pried|tried (to )?(open\w*|get in)|tried opening|checking (car|door|handle)s?|checking (for )?unlock\w*|unlocked cars?|car doors?|pounding on|banging on|hit by (a )?(car|truck|vehicle|driver)|drove off|fled|catalytic|suspicious|prowl\w*|trespass\w*|casing|lurking|stalk\w*|porch pirates?|package (theft|thie\w+|stolen)|mail (theft|thie\w+|stolen)|mailbox\w* (broken|pried|opened|stolen)|stole|stolen|thefts?|thie(f|ves)|steal\w*|car break\w*|smash(ed)? and grab|vandal\w*|graffiti|assault\w*|attack\w*|shooting|shots? fired|gunfire|gunshots?|guns?|armed|weapons?|knife|stabb\w*|carjack\w*|kidnap\w*|abduct\w*|home invasion|intruders?|arrest\w*|wanted|police (activity|chase|pursuit)|pursuit|scam\w*|fraud\w*|arson|hit[- ]and[- ]run|dui|drunk driv\w*|reckless|fire|wildfire|evacuat\w*|shelter in place|lockdown|gas leak|explosion|amber alert|missing (child|person|teen|girl|boy|woman|man)|danger\w*|emergency)\b/i;
 const PET = /\b(lost|found|missing|have you seen)\b[^.!?]{0,40}\b(dogs?|cats?|pupp(y|ies)|kittens?|pets?|parrot|bird|tortoise|rabbit|bunny)\b|\b(dogs?|cats?|pupp(y|ies)|kittens?|pets?)\b[^.!?]{0,40}\b(lost|found|missing|loose|ran away|escaped|reunited)\b/i;
 const VIOLENT = /\b(attack\w*|bit|bitten|maul\w*)\b/i;
+// Why a post would buzz phones, or null: severe weather, an urgent police/city alert, or a report
+// of crime or danger. Posts marked quiet (road collisions, small quakes, far fires) never buzz.
+function alertWhy(i) {
+  if (i.quiet) return null;
+  return i.kind === 'alert' ? 'weather' : i.kind === 'official' && i.level === 'alert' ? 'official' : safety(i);
+}
 function safety(i) {
   const t = `${i.title || ''} ${i.detail || ''}`;
   if (PET.test(t) && !VIOLENT.test(t)) return null;
@@ -254,4 +329,4 @@ function safety(i) {
   return m ? m[0].toLowerCase() : null;
 }
 
-module.exports = { feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed, parseNixle, safety, history, markAlerted };
+module.exports = { feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed, parseNixle, parseChp, safety, alertWhy, history, markAlerted };

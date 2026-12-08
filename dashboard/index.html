@@ -883,7 +883,7 @@ async function snoozeSheet(o, after) {
 }
 
 // Every neighborhood post the home computer has seen (a year), alerts on or off. Search and filter.
-const AH_FILTERS = [['all', 'All'], ['safety', '🚨 Safety'], ['alerted', '🔔 Alerted'], ['official', '🚓 Police & city'], ['news', '📰 News'], ['alert', '⚠️ Weather'], ['text', '💬 Texts'], ['feed', '📣 Feeds']];
+const AH_FILTERS = [['all', 'All'], ['safety', '🚨 Safety'], ['alerted', '🔔 Alerted'], ['official', '🚓 Police & emergency'], ['news', '📰 News'], ['alert', '⚠️ Weather'], ['text', '💬 Texts'], ['feed', '📣 Feeds']];
 function aroundHistHtml(row) {
   const H = S.aHist; if (!H) return '<div class="empty">Loading history…</div>';
   const f = S.aHf || 'all', q = (S.aHq || '').trim().toLowerCase();
@@ -910,9 +910,9 @@ function renderAround() {
     const l = (A.links || []).find(l => { const w = String(l.name || '').split(/\s+/)[0].replace(/[^\p{L}\p{N}]/gu, ''); return w.length > 2 && new RegExp('\\b' + w + '\\b', 'iu').test(t); });
     return l ? l.name : /nixle|888777/i.test(t) ? 'Nixle' : 'Text'; };
   // one short label per post: where it came from, in the household's own terms
-  const tag = i => ({ alert:'Weather', official:'Police', news:'News' })[i.kind] || (i.kind === 'text' ? viaText(i) : i.source || 'Feed');
+  const tag = i => i.tag || ({ alert:'Weather', official:'Police', news:'News' })[i.kind] || (i.kind === 'text' ? viaText(i) : i.source || 'Feed');
   const site = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-  const row = i => { const inner = `<span class="i">${icon[i.kind] || '📰'}</span><div style="min-width:0"><span class="atag ${i.kind}">${esc(tag(i))}</span><b>${esc(i.title)}</b><span>${esc(i.source || '')}${i.time ? ' · ' + ago(i.time) : ''}${i.until ? ' · until ' + dayLabel(i.until) + ' ' + fmtTime(i.until) : ''}</span>${i.detail ? `<span style="display:block">${esc(i.detail)}</span>` : ''}${i.alerted ? '<span class="atag alert" style="display:table;margin-top:6px">🔔 Alerted phones</span>' : i.safety ? `<span class="atag text" style="display:table;margin-top:6px">🚨 ${esc(i.safety)}</span>` : ''}${i.link ? `<span class="open">${i.kind === 'news' ? 'Read the full story' : 'Open on ' + esc(site(i.link))} ↗</span>` : ''}</div>`;
+  const row = i => { const inner = `<span class="i">${({ Quake:'🌐', Fire:'🔥' })[i.tag] || icon[i.kind] || '📰'}</span><div style="min-width:0"><span class="atag ${i.kind}">${esc(tag(i))}</span><b>${esc(i.title)}</b><span>${esc(i.source || '')}${i.time ? ' · ' + ago(i.time) : ''}${i.until ? ' · until ' + dayLabel(i.until) + ' ' + fmtTime(i.until) : ''}</span>${i.detail ? `<span style="display:block">${esc(i.detail)}</span>` : ''}${i.alerted ? '<span class="atag alert" style="display:table;margin-top:6px">🔔 Alerted phones</span>' : i.safety ? `<span class="atag text" style="display:table;margin-top:6px">🚨 ${esc(i.safety)}</span>` : ''}${i.link ? `<span class="open">${i.kind === 'news' ? 'Read the full story' : 'Open on ' + esc(site(i.link))} ↗</span>` : ''}</div>`;
     return i.link ? `<a class="arow ${i.kind}" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<div class="arow ${i.kind}">${inner}</div>`; };
   const links = [...(A.links || [])]; if (NEIGHBORHOOD_URL && !links.some(l => l.url === NEIGHBORHOOD_URL)) links.unshift({ name:'Neighborhood', url:NEIGHBORHOOD_URL });
   const empty = !A.located && !A.feeds.length && !A.items.length;
@@ -925,8 +925,8 @@ function renderAround() {
     ${empty ? '' : `<div class="seg" style="margin:0 0 10px"><button data-atab="latest" class="${S.aTab !== 'history' ? 'on' : ''}">Latest</button><button data-atab="history" class="${S.aTab === 'history' ? 'on' : ''}">All history</button></div>`}
     ${S.aTab === 'history' && !empty ? aroundHistHtml(row) : `
     ${A.updated ? `<div class="note" style="margin:0 0 8px">Newest first · updated ${esc(ago(A.updated))} · refreshes every minute while open</div>` : ''}
-    ${A.items.length ? A.items.map(row).join('') : empty ? '' : '<div class="empty">Nothing new nearby in the last week.</div>'}`}
-    <div class="note">Only very local: news and police posts show when they name ${A.town ? esc(A.town) : 'your town'}${(A.localTerms || []).length ? ' or your local words' : ''}. Sources: severe US National Weather Service alerts for your spot, police and city alerts posted to Nixle${A.news ? ', news about your town' : ''}${(A.feeds || []).length ? ', the feeds you add' : ''} and alert texts forwarded from your phones. Tap a post to open the original. Posts inside neighborhood apps stay in those apps (they don't offer a feed); the buttons at the top open those apps, already signed in. Your location stays on the home computer, rounded to about 1 km.</div>`;
+    ${A.items.length ? A.items.map(row).join('') : empty ? '' : `<div class="empty">All quiet nearby this past week: no police, CHP, fire, earthquake or severe weather reports around ${esc(A.town || 'your area')}. Neighbors' posts live in the apps above.</div>`}`}
+    <div class="note">Only very local: news and police posts show when they name ${A.town ? esc(A.town) : 'your town'}${(A.localTerms || []).length ? ' or your local words' : ''}. Sources: severe US National Weather Service alerts for your spot, police and city alerts posted to Nixle${A.chp !== false && /^ca$/i.test(A.state || '') ? ', CHP incidents within about 4 km, CAL FIRE wildfires' : ''}${A.quakes !== false ? ', USGS earthquakes' : ''}${A.news ? ', news about your town' : ''}${(A.feeds || []).length ? ', the feeds you add' : ''} and alert texts forwarded from your phones. Tap a post to open the original. Posts inside neighborhood apps stay in those apps (they don't offer a feed); the buttons at the top open those apps, already signed in. Your location stays on the home computer, rounded to about 1 km.</div>`;
   $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
   // Neighborhood buttons open the installed app (signed in); if it doesn't open, a link to the
   // website appears (a tap is needed: phones block pages opened by a timer).
@@ -956,6 +956,9 @@ function aroundSetup(A) {
     <h2 class="sec">Sources</h2>
     <div class="setrow"><span>⚠️ Weather and emergency alerts<small>US National Weather Service</small></span><button class="switch ${A.weather ? 'on' : ''}" data-asw="weather" aria-label="Weather alerts"></button></div>
     <div class="setrow"><span>🚓 Police and city alerts<small>Posted to Nixle by local agencies</small></span><button class="switch ${A.nixle !== false ? 'on' : ''}" data-asw="nixle" aria-label="Police and city alerts"></button></div>
+    ${A.state && /^ca$/i.test(A.state) ? `<div class="setrow"><span>🚔 CHP incidents nearby<small>Collisions, hit-and-runs, fires, pursuits and police activity within about 4 km, as reported to the California Highway Patrol. Only danger (fire, shots, pursuit, wrong-way driver, hit-and-run) buzzes phones.</small></span><button class="switch ${A.chp !== false ? 'on' : ''}" data-asw="chp" aria-label="CHP incidents"></button></div>
+    <div class="setrow"><span>🔥 Wildfires<small>CAL FIRE active fires within 40 km; phones buzz only within 15 km</small></span><button class="switch ${A.fires !== false ? 'on' : ''}" data-asw="fires" aria-label="Wildfires"></button></div>` : ''}
+    <div class="setrow"><span>🌐 Earthquakes<small>USGS, magnitude 3 or more within 60 km; phones buzz only at 4.5 or more within 40 km</small></span><button class="switch ${A.quakes !== false ? 'on' : ''}" data-asw="quakes" aria-label="Earthquakes"></button></div>
     <div class="setrow"><span>📰 Local safety news<small>Police, fire, crime and road news for your town</small></span><button class="switch ${A.news ? 'on' : ''}" data-asw="news" aria-label="Local news"></button></div>
     <h2 class="sec">Local feeds</h2>
     ${A.feeds.map((f, i) => `<div class="zrow"><b>${esc(f.name)}</b><button class="btn" style="font-size:12px;color:#ffb4b4;padding:0 10px" data-arm="${i}">Remove</button></div>`).join('') || '<div class="note" style="margin-top:0">Add your city, police department, school district or local paper if they publish an RSS feed (look for "RSS" or "News feed" on their site).</div>'}
@@ -988,7 +991,7 @@ async function aroundSave(body, msg) {
   if (S.view === 'around') render();
 }
 function wireAroundSetup(A) {
-  const base = () => ({ weather:A.weather, news:A.news, nixle:A.nixle !== false, feeds:A.feeds, links:A.links || [], localTerms:A.localTerms || [] });
+  const base = () => ({ weather:A.weather, news:A.news, nixle:A.nixle !== false, chp:A.chp !== false, quakes:A.quakes !== false, fires:A.fires !== false, feeds:A.feeds, links:A.links || [], localTerms:A.localTerms || [] });
   document.querySelectorAll('[data-ltrm]').forEach(b => b.onclick = () => aroundSave({ ...base(), localTerms:(A.localTerms || []).filter((_, i) => i !== +b.dataset.ltrm) }, '✅ Removed.'));
   $('altadd').onclick = () => { const w = $('altword').value.trim(); if (w.length < 3) { $('altword').focus(); return; } aroundSave({ ...base(), localTerms:[...(A.localTerms || []), w] }, '✅ Added. Posts naming it now show here.'); };
   $('aloc').onclick = () => {
