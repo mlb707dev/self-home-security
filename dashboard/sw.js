@@ -17,8 +17,11 @@ self.addEventListener('notificationclick', e => {
   const url = new URL((e.notification.data && e.notification.data.url) || '/', self.location.origin).href;
   // Also leave a note the page picks up when it comes to the front: on iPhone the message below
   // can be lost while the app is suspended, and a reopened app may start without the link.
+  const rel = (e.notification.data && e.notification.data.url) || '/';
+  const tell = n => fetch('/api/tapped', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: rel, clients: n }) }).catch(() => {});
   const note = caches.open('hc-open').then(c => c.put('/pending-open', new Response(JSON.stringify({ url, at: Date.now() })))).catch(() => {});
-  e.waitUntil(note.then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true })).then(list => {
+  e.waitUntil(note.then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true })).then(async list => {
+    await tell(list.length);   // the home computer keeps the tap too, for the page to ask about
     // The app is already open (often in the background): tell it what to open, then bring it
     // forward. iPhone web apps can't be navigated from here, so the page does it itself.
     for (const c of list) if (c.url.startsWith(self.location.origin)) { c.postMessage({ open: url }); return c.focus().catch(() => self.clients.openWindow(url)); }

@@ -171,6 +171,17 @@ const selfAddress = () => selfDNS ? `https://${selfDNS}` : selfIP ? `http://${se
 const cleanEmail = e => { e = String(e || '').trim().toLowerCase(); return /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/.test(e) ? e : null; };
 
 const cleanName = n => String(n || '').replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 40);
+const TAPPED = new Map();   // person -> the notification they just tapped ({ url, at })
+const TAP_LOG = path.join(HOME, 'homecam', 'tap-diag.log');
+// one line per step, newest 300 kept; only on this computer
+function tapLog(me, ev, j) {
+  const x = {}; for (const k of ['url', 'hash', 'how', 'standalone', 'visible', 'clients', 'view', 'route', 'v', 'got']) if (j && j[k] != null) x[k] = String(j[k]).slice(0, 80);
+  try {
+    let lines = []; try { lines = fs.readFileSync(TAP_LOG, 'utf8').split('\n').filter(Boolean).slice(-299); } catch {}
+    lines.push(`${new Date().toISOString()} ${(me && me.name) || '?'} ${ev} ${JSON.stringify(x)}`);
+    fs.writeFileSync(TAP_LOG, lines.join('\n') + '\n', { mode: 0o600 });
+  } catch {}
+}
 function body(req, max, cb) {
   let b = '';
   req.on('data', c => { b += c; if (b.length > max) req.destroy(); });
@@ -656,6 +667,20 @@ http.createServer(async (req, res) => {
     });
   }
   if (url.pathname === '/api/labeler') return json(res, 200, labeler ? { ...labeler.status(), archive: archive.status(), recorder: recorder.status() } : { off: true, archive: archive.status() });
+  // A tapped notification, handed over through this computer as well (see sw.js): the worker reports
+  // the tap and the page asks for it when it starts or comes to the front. Kept 2 minutes, per person.
+  if (url.pathname === '/api/tapped') {
+    const who = String(me.id || me.email || 'me');
+    if (req.method === 'POST') return body(req, 600, j => {
+      const u = String((j && j.url) || '');
+      if (/^\/#\/(alert\/[a-f0-9]{6,20}|around|alerts)$/.test(u)) TAPPED.set(who, { url: u, at: Date.now() });
+      tapLog(me, 'worker-click', { url: u, clients: j && j.clients }); json(res, 200, { ok: true });
+    });
+    const t = TAPPED.get(who); TAPPED.delete(who);
+    return json(res, 200, t && Date.now() - t.at < 120e3 ? { url: t.url } : {});
+  }
+  // What a phone did with a tapped notification, for finding out why one opened the wrong screen.
+  if (url.pathname === '/api/tapdiag' && req.method === 'POST') return body(req, 1000, j => { if (j && typeof j.ev === 'string') tapLog(me, j.ev.slice(0, 20), j); json(res, 200, { ok: true }); });
   // Speed and coverage: phones report how long live view took to start; admins see the scorecard.
   if (url.pathname === '/api/perf/live' && req.method === 'POST') {
     return body(req, 1000, j => { try { perfLive(j); } catch {} json(res, 200, { ok: true }); });

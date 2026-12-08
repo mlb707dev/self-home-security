@@ -1990,7 +1990,8 @@ window.addEventListener('pagehide', stopTalk);
 document.addEventListener('visibilitychange', () => {
   // live view sleeps while the app is in the background (saves the camera battery) and comes back on return
   if (document.hidden) { S.hiddenAt = Date.now(); stopTalk(); if (S.liveOn) { stopLiveStream(); S.liveOn = null; S.liveBg = true; } }
-  else takePendingAlert().then(opened => {   // a tapped alert wins over everything below
+  else takePendingAlert('visible').then(opened => {   // a tapped alert wins over everything below
+    if (!opened) setTimeout(() => takePendingAlert('late'), 2000);   // the worker may still be telling the home computer
     if (opened || Date.now() - alertOpenedAt < 15e3 || !S.liveBg) return;
     S.liveBg = false;
     if (Date.now() - (S.hiddenAt || 0) > 60e3) { if (route()) go(null); }   // don't surprise-start live on reopen
@@ -2053,27 +2054,34 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', e => {
     const u = e.data && e.data.open; if (!u) return;
     if ('caches' in window) caches.open('hc-open').then(c => c.delete('/pending-open')).catch(() => {});
-    openFromAlert(u);
+    tapDiag('msg', { url: u }); openFromAlert(u);
   });
 }
 // A tapped notification opens what it was about, once, however it arrives (the worker's message or
 // the note it leaves, read when the app comes to the front or starts).
 let alertOpenedAt = 0, lastAlertUrl = '';
+function tapDiag(ev, x) { try { fetch('/api/tapdiag', { method:'POST', keepalive:true, headers:{ 'content-type':'application/json' }, body: JSON.stringify({ ev, hash: location.hash, standalone: isStandalone(), visible: !document.hidden, view: S.view, route: route(), ...(x || {}) }) }).catch(() => {}); } catch {} }
 function openFromAlert(u) {
-  if (u === lastAlertUrl && Date.now() - alertOpenedAt < 15e3) return;
+  if (!/^https?:/.test(u)) u = location.origin + (u.startsWith('/') ? '' : '/') + u;
+  if (u === lastAlertUrl && Date.now() - alertOpenedAt < 120e3) return;   // the same tap can arrive by several routes
   lastAlertUrl = u; alertOpenedAt = Date.now(); S.liveBg = false;
   let h = ''; try { h = new URL(u, location.origin).hash; } catch {}
   if (!h) return goHome();
   if (location.hash === h) hashView(); else location.hash = h;
 }
-async function takePendingAlert() {
-  if (!('caches' in window)) return false;
-  try {
-    const c = await caches.open('hc-open'), r = await c.match('/pending-open'); if (!r) return false;
-    await c.delete('/pending-open');
-    const j = await r.json(); if (!j || Date.now() - j.at > 120e3) return false;
-    openFromAlert(j.url); return true;
-  } catch { return false; }
+// Asks both places a tapped notification is kept: the worker's note on this phone, then the home
+// computer (which the worker also told). The first answer opens it.
+async function takePendingAlert(why) {
+  let got = null, how = '';
+  if ('caches' in window) try {
+    const c = await caches.open('hc-open'), r = await c.match('/pending-open');
+    if (r) { await c.delete('/pending-open'); const j = await r.json(); if (j && Date.now() - j.at < 120e3) { got = j.url; how = 'note'; } }
+  } catch {}
+  if (!got) try { const j = await (await fetch('/api/tapped', { cache:'no-store' })).json(); if (j && j.url) { got = j.url; how = 'server'; } } catch {}
+  else fetch('/api/tapped', { cache:'no-store' }).catch(() => {});   // clear the copy there too
+  tapDiag(why || 'check', { how: how || 'none', got: got || '' });
+  if (!got) return false;
+  openFromAlert(got); return true;
 }
 // ---- Alert history: every alert that reached a phone; each one opens what it was about ----
 const ALERT_ICON = { doorbell:'🔔', person:'👤', vehicle:'🚗', animal:'🐾', motion:'🏃', around:'🏘️', test:'✅' };
@@ -2328,8 +2336,10 @@ $('menu').onclick = () => openMenu();
 })();
 if (location.hash === '#/customize') history.replaceState(null, '', location.pathname);
 start();
+if (/^#\/alert\//.test(location.hash)) tapDiag('start-hash', { url: location.hash });
 hashView();
-takePendingAlert();
+takePendingAlert('start');
+window.addEventListener('pageshow', e => { if (e.persisted) takePendingAlert('pageshow'); });
 </script>
 </body>
 </html>
