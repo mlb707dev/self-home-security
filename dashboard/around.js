@@ -54,11 +54,15 @@ const STATES = { AL:'Alabama', AK:'Alaska', AZ:'Arizona', AR:'Arkansas', CA:'Cal
 const TOPICS = [
   ['Missing', /\b(missing (child|person|teen|girl|boy|woman|man|senior|juvenile|adult)|at-risk missing|amber alert|silver alert|located safe)\b/i],
   ['Fire', /\b(fire|fires|wildfire|blaze|arson|burned|burning|smoke)\b/i],
-  ['Traffic', /\b(crash\w*|collision|hit[- ]and[- ]run|dui|drunk driv\w*|wrong[- ]way|motorcyclist|pedestrian|road clos\w*|lane clos\w*|sig ?alert|rollover|overturned)\b/i],
+  ['Traffic', /\b(crash\w*|collision|wrong[- ]way|motorcyclist|pedestrian|road clos\w*|lane clos\w*|sig ?alert|rollover|overturned)\b/i],
   ['Hazard', /\b(gas leak|spill|hazmat|boil[- ]water|evacuat\w*|shelter[- ]in[- ]place|lockdown|explosion|downed (power )?lines?)\b/i],
   ['Crime', null],   // the safety words (see SAFETY), pets aside
   ['Flood & weather', /\b(flood\w*|king tides?|sandbag\w*|storms?|high winds?|heat wave|extreme heat|freeze|tornado|power outages?|outages?|atmospheric river|weather)\b/i],
 ];
+// Neighborhood posts (police and city, CHP, news, Nextdoor / Ring) show only when they are about
+// crime or suspicious activity: no lost pets, collisions or everyday posts. Severe weather, wildfire
+// and quake warnings, texts and the household's own feeds stay.
+const crimeOnly = i => !(['official', 'news', 'neighbors'].includes(i.kind) && i.tag !== 'Fire' && i.tag !== 'Quake') || topicOf(i) === 'Crime';
 function topicOf(i) {
   if (i.kind === 'alert') return 'Flood & weather';
   const t = `${i.title || ''} ${i.detail || ''}`;
@@ -344,7 +348,7 @@ async function build() {
   const weekAgo = Date.now() - 7 * 864e5;
   const seen = new Set(), terms = [...new Set([...localTerms(cfg), ...(((readPlaces(cfg) || {}).towns) || []).map(t => townWord(t).toLowerCase())])];
   for (const i of items) i.topic = i.topic || topicOf(i);
-  const list = items.filter(i => isLocal(i, terms, strict) && !(i.kind === 'news' && ['Community', 'Pets'].includes(i.topic)) && (i.kind === 'alert' || !i.time || i.time > weekAgo) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
+  const list = items.filter(i => isLocal(i, terms, strict) && crimeOnly(i) && (i.kind === 'alert' || !i.time || i.time > weekAgo) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
     .sort((a, b) => (b.time || 0) - (a.time || 0))
     .slice(0, 80);
   try { remember(list); } catch (e) { errors.push('history: ' + e.message); }
@@ -352,7 +356,7 @@ async function build() {
   // closes within the hour), so the feed reads like a timeline, not only what is open right now.
   const cur = new Set(list.map(i => i.title.toLowerCase()));
   const past = history().filter(h => h.kind !== 'alert' && h.kind !== 'text' && (h.time || h.seen) > weekAgo && !cur.has(h.title.toLowerCase()))
-    .map(h => ({ ...h, topic: h.topic || topicOf(h), past: true })).filter(h => !(h.kind === 'news' && ['Community', 'Pets'].includes(h.topic)));
+    .map(h => ({ ...h, topic: h.topic || topicOf(h), past: true })).filter(crimeOnly);
   const all = list.concat(past).sort((a, b) => (b.time || 0) - (a.time || 0)).slice(0, 80);
   return { ...publicCfg(cfg), items: all, errors, updated: Date.now() };
 }
@@ -394,11 +398,11 @@ function markAlerted(i) { const h = readHist(), k = hkey(i), x = h.find(y => hke
 // (posts saved while news was on stay in the file, but stop showing once news is off).
 const history = () => { const c = readCfg(), terms = [...new Set([...localTerms(c), ...(((readPlaces(c) || {}).towns) || []).map(t => townWord(t).toLowerCase())])], off = { news: !c.news, alert: c.weather === false, official: c.nixle === false, neighbors: c.neighbors === false };
   const strict = !!validArea(c.area, c.lat, c.lon);
-  return readHist().filter(i => !off[i.kind] && !(i.kind === 'news' && !i.near) && isLocal(i, terms, strict)); };   // town-wide news saved earlier stays hidden
+  return readHist().filter(i => !off[i.kind] && !(i.kind === 'news' && !i.near) && isLocal(i, terms, strict) && crimeOnly(i)).map(i => ({ ...i, topic: topicOf(i) })); };   // town-wide news saved earlier stays hidden
 
 // Which local posts are worth a phone alert: crime, suspicious activity and danger, any hour.
 // Pet posts (lost / found / missing animals) never alert, unless an animal attacked someone.
-const SAFETY = /\b(burglar\w*|robber\w*|robbed|break[- ]?ins?|broke in(to)?|breaking in(to)?|forced entry|attempted entry|pried|tried (to )?(open\w*|get in)|tried opening|checking (car|door|handle)s?|checking (for )?unlock\w*|unlocked cars?|car doors?|pounding on|banging on|hit by (a )?(car|truck|vehicle|driver)|drove off|fled|catalytic|suspicious|prowl\w*|trespass\w*|casing|lurking|stalk\w*|porch pirates?|package (theft|thie\w+|stolen)|mail (theft|thie\w+|stolen)|mailbox\w* (broken|pried|opened|stolen)|stole|stolen|thefts?|thie(f|ves)|steal\w*|car break\w*|smash(ed)? and grab|vandal\w*|graffiti|assault\w*|attack\w*|shooting|shots? fired|gunfire|gunshots?|guns?|armed|weapons?|knife|stabb\w*|carjack\w*|kidnap\w*|abduct\w*|home invasion|intruders?|arrest\w*|wanted|police (activity|chase|pursuit)|pursuit|scam\w*|fraud\w*|arson|hit[- ]and[- ]run|dui|drunk driv\w*|reckless|fire|wildfire|evacuat\w*|shelter in place|lockdown|gas leak|explosion|amber alert|missing (child|person|teen|girl|boy|woman|man)|danger\w*|emergency)\b/i;
+const SAFETY = /\b(burglar\w*|robber\w*|robbed|break[- ]?ins?|broke in(to)?|breaking in(to)?|forced entry|attempted entry|pried|tried (to )?(open\w*|get in)|tried opening|checking (car|door|handle)s?|checking (for )?unlock\w*|unlocked cars?|car doors?|peeking|peeping( tom)?|peered|look(ing|ed) (in|into) (cars?|windows?|vehicles?)|(go|goes|going|went|gone) through (our |my |the |their |people'?s |a )?(cars?|mail|mailbox\w*|vehicles?|packages?)|rummag\w*|pounding on|banging on|hit by (a )?(car|truck|vehicle|driver)|drove off|fled|catalytic|suspicious|prowl\w*|trespass\w*|casing|lurking|stalk\w*|porch pirates?|package (theft|thie\w+|stolen)|mail (theft|thie\w+|stolen)|mailbox\w* (broken|pried|opened|stolen)|stole|stolen|thefts?|thie(f|ves)|steal\w*|car break\w*|smash(ed)? and grab|vandal\w*|graffiti|assault\w*|attack\w*|shooting|shots? fired|gunfire|gunshots?|guns?|armed|weapons?|knife|stabb\w*|carjack\w*|kidnap\w*|abduct\w*|home invasion|intruders?|arrest\w*|wanted|police (activity|chase|pursuit)|pursuit|scam\w*|fraud\w*|arson|hit[- ]and[- ]run|dui|drunk driv\w*|reckless|fire|wildfire|evacuat\w*|shelter in place|lockdown|gas leak|explosion|amber alert|missing (child|person|teen|girl|boy|woman|man)|danger\w*|emergency)\b/i;
 const PET = /\b(lost|found|missing|have you seen)\b[^.!?]{0,40}\b(dogs?|cats?|pupp(y|ies)|kittens?|pets?|parrot|bird|tortoise|rabbit|bunny)\b|\b(dogs?|cats?|pupp(y|ies)|kittens?|pets?)\b[^.!?]{0,40}\b(lost|found|missing|loose|ran away|escaped|reunited)\b/i;
 const VIOLENT = /\b(attack\w*|bit|bitten|maul\w*)\b/i;
 // Why a post would buzz phones, or null: severe weather, an urgent police/city alert, or a report
