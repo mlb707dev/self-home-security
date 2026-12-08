@@ -1990,11 +1990,12 @@ window.addEventListener('pagehide', stopTalk);
 document.addEventListener('visibilitychange', () => {
   // live view sleeps while the app is in the background (saves the camera battery) and comes back on return
   if (document.hidden) { S.hiddenAt = Date.now(); stopTalk(); if (S.liveOn) { stopLiveStream(); S.liveOn = null; S.liveBg = true; } }
-  else if (S.liveBg) {
+  else takePendingAlert().then(opened => {   // a tapped alert wins over everything below
+    if (opened || Date.now() - alertOpenedAt < 15e3 || !S.liveBg) return;
     S.liveBg = false;
     if (Date.now() - (S.hiddenAt || 0) > 60e3) { if (route()) go(null); }   // don't surprise-start live on reopen
     else if (route()) render();
-  }
+  });
 });
 
 function wire() {
@@ -2051,10 +2052,28 @@ if ('serviceWorker' in navigator) {
   // A tapped notification while the app is open: open what it was about.
   navigator.serviceWorker.addEventListener('message', e => {
     const u = e.data && e.data.open; if (!u) return;
-    let h = ''; try { h = new URL(u, location.origin).hash; } catch {}
-    if (!h) return goHome();
-    if (location.hash === h) hashView(); else location.hash = h;
+    if ('caches' in window) caches.open('hc-open').then(c => c.delete('/pending-open')).catch(() => {});
+    openFromAlert(u);
   });
+}
+// A tapped notification opens what it was about, once, however it arrives (the worker's message or
+// the note it leaves, read when the app comes to the front or starts).
+let alertOpenedAt = 0, lastAlertUrl = '';
+function openFromAlert(u) {
+  if (u === lastAlertUrl && Date.now() - alertOpenedAt < 15e3) return;
+  lastAlertUrl = u; alertOpenedAt = Date.now(); S.liveBg = false;
+  let h = ''; try { h = new URL(u, location.origin).hash; } catch {}
+  if (!h) return goHome();
+  if (location.hash === h) hashView(); else location.hash = h;
+}
+async function takePendingAlert() {
+  if (!('caches' in window)) return false;
+  try {
+    const c = await caches.open('hc-open'), r = await c.match('/pending-open'); if (!r) return false;
+    await c.delete('/pending-open');
+    const j = await r.json(); if (!j || Date.now() - j.at > 120e3) return false;
+    openFromAlert(j.url); return true;
+  } catch { return false; }
 }
 // ---- Alert history: every alert that reached a phone; each one opens what it was about ----
 const ALERT_ICON = { doorbell:'🔔', person:'👤', vehicle:'🚗', animal:'🐾', motion:'🏃', around:'🏘️', test:'✅' };
@@ -2197,6 +2216,7 @@ function goHome() {
 function hashView() {
   const h = location.hash, m = /^#\/alert\/([a-f0-9]{6,20})$/.exec(h);
   if (h === '#/around' || h === '#/alerts' || m) history.replaceState(null, '', location.pathname); else return false;
+  if (m) { lastAlertUrl = location.origin + '/' + h; alertOpenedAt = Date.now(); }   // the same alert from the worker's note is not opened twice
   if (h === '#/around') openAround(); else if (h === '#/alerts') openAlerts(); else loadAlerts(m[1]).then(l => showAlert(l[0]));
   return true;
 }
@@ -2309,6 +2329,7 @@ $('menu').onclick = () => openMenu();
 if (location.hash === '#/customize') history.replaceState(null, '', location.pathname);
 start();
 hashView();
+takePendingAlert();
 </script>
 </body>
 </html>
