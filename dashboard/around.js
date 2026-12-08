@@ -76,10 +76,13 @@ const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // With a drawn area, local means inside it: a post must be placed inside the area (CHP), name a
 // street inside it or one of the household's own local words (near), or be danger that reaches the
 // home itself (a close wildfire, a strong quake; severe weather is for the home's own spot).
-// Town-wide posts are left out. The household's own feeds, texts and neighborhood-app posts stay.
+// Town-wide posts are left out, except police and city posts of the town and the towns the area
+// reaches into: those show (named town) but stay quiet unless they name a street inside the area.
+// The household's own feeds, texts and neighborhood-app posts stay.
+const isPolice = i => i.kind === 'official' && i.km == null && i.source !== 'CHP' && i.tag !== 'Fire' && i.tag !== 'Quake';
 function isLocal(i, terms, strict) {
   if (['alert', 'text', 'neighbors', 'feed'].includes(i.kind) || i.near) return true;
-  if (strict) return i.source === 'CHP' || ((i.tag === 'Fire' || i.tag === 'Quake') && !i.quiet);
+  if (strict && !isPolice(i)) return i.source === 'CHP' || ((i.tag === 'Fire' || i.tag === 'Quake') && !i.quiet);
   if (i.km != null) return true;   // already chosen by distance
   if (!['news', 'official'].includes(i.kind) || !terms.length) return true;
   const t = `${i.title} ${i.detail || ''} ${i.kind === 'official' ? i.source || '' : ''}`;
@@ -331,10 +334,11 @@ async function build() {
   await Promise.all(jobs);
   items.push(...textItems());
   if (cfg.neighbors !== false) items.push(...mail.items());
-  // the town's own police posts count as inside the area when they name a street in it
+  // police posts count as inside the area when they name a street in it; with an area drawn, the
+  // others still show but never buzz phones set to Key
   const where = nearMatcher(cfg), strict = !!validArea(cfg.area, cfg.lat, cfg.lon);
-  for (const i of items) if (i.kind === 'official' && !i.near && i.km == null && i.source !== 'CHP') {
-    const w = where(`${i.title} ${i.detail || ''}`); if (w) { i.near = true; i.detail = `${i.detail ? i.detail + ' · ' : ''}names ${w}, inside your area`; } }
+  for (const i of items) if (isPolice(i) && !i.near) {
+    const w = where(`${i.title} ${i.detail || ''}`); if (w) { i.near = true; i.detail = `${i.detail ? i.detail + ' · ' : ''}names ${w}, inside your area`; } else if (strict) i.quiet = true; }
   // Newest first, like a social feed, and only very local. Latest is the past week for every
   // source (weather warnings while active); older posts are in All history for a year.
   const weekAgo = Date.now() - 7 * 864e5;
@@ -388,7 +392,7 @@ function remember(items) {
 function markAlerted(i) { const h = readHist(), k = hkey(i), x = h.find(y => hkey(y) === k); if (x && !x.alerted) { x.alerted = Date.now(); saveHist(); } }
 // Same rules as the feed: only very local, and nothing from a source that is now switched off
 // (posts saved while news was on stay in the file, but stop showing once news is off).
-const history = () => { const c = readCfg(), terms = localTerms(c), off = { news: !c.news, alert: c.weather === false, official: c.nixle === false, neighbors: c.neighbors === false };
+const history = () => { const c = readCfg(), terms = [...new Set([...localTerms(c), ...(((readPlaces(c) || {}).towns) || []).map(t => townWord(t).toLowerCase())])], off = { news: !c.news, alert: c.weather === false, official: c.nixle === false, neighbors: c.neighbors === false };
   const strict = !!validArea(c.area, c.lat, c.lon);
   return readHist().filter(i => !off[i.kind] && !(i.kind === 'news' && !i.near) && isLocal(i, terms, strict)); };   // town-wide news saved earlier stays hidden
 

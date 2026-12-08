@@ -86,8 +86,9 @@ The home computer fetches everything, so phones never contact these sites.
    - **Local feeds**: add any RSS feed (city news, school district, local paper).
 4. Under **Only very local**, add your neighborhood, nearby streets, parks or schools. Without a
    drawn area, news and police posts show only when they name your town or one of these words.
-   With a drawn area they must name a street inside it or one of these words: town-wide posts stay
-   out, and so do far-off wildfires and small quakes. These words are kept only on the home computer.
+   With a drawn area, news must name a street inside it or one of these words, and far-off
+   wildfires and small quakes stay out. Police and city posts of your town and the towns the area
+   reaches into still show, but buzz only when they name a street inside the area. These words are kept only on the home computer.
 5. Under **Neighborhood apps**, add buttons for the apps you already use (for example Nextdoor,
    Ring Neighbors or Citizen) or your police department's public crime map. Each button opens
    the installed app, already signed in, or the website if the app isn't there.

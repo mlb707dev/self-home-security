@@ -100,10 +100,10 @@ it and add it again.
    you use in your neighborhood app, so both agree on what's "nearby".
 3. **Sources:** keep weather and police/city alerts on; turn on CHP incidents (California), fires
    and earthquakes as you like. Once an area is drawn, the feed and its history keep only what
-   happened inside it: police and news posts that name a street inside the area, CHP incidents
-   placed inside it, and a wildfire or strong quake close enough to reach home. Town-wide posts are
-   left out, so quiet weeks show an empty feed. This includes police posts from a neighboring town
-   your area reaches into.
+   happened inside it: news that names a street inside the area, CHP incidents placed inside it,
+   and a wildfire or strong quake close enough to reach home. Police and city posts of your town
+   and the towns your area reaches into all show, but buzz Key phones only when they name a street
+   inside the area.
 4. **Only very local:** add your neighborhood's name and a few streets or landmarks.
 5. **Neighborhood apps:** add buttons for the apps you use, with their normal web address
    (`https://…`), so the button opens the app's own page rather than its home screen.
