@@ -61,3 +61,17 @@ What ages an always-on laptop is mostly its battery sitting at 100% while warm. 
 1. **Cap the charge at 50–60%** with [AlDente](https://apphousekitchen.com); the free version is enough. A capped battery still doubles as a built-in UPS during short outages.
 2. **Keep it cool:** lid open on a stand, vents clear, display off.
 3. **Check the battery** in System Information → Power before you start. On any older laptop, look for swelling (a lifted trackpad, or a case that rocks on a flat table). If you see it, replace or remove the battery first.
+
+### Power cuts
+
+- **Alert:** when the laptop runs on battery for more than a minute, every phone gets
+  "Power is out at home", then "Power is back" when it returns, and an urgent alert at 15% battery.
+  (Your phone reaches the app only while the internet at home is up, so the next item matters.)
+- **Keep the internet up too:** a small UPS (for example APC Back-UPS or CyberPower, 600–1500 VA,
+  or similar) for the modem and router keeps cameras, alerts and remote access going through a
+  short outage. A laptop already rides its own battery; plug its charger into the UPS as well.
+- **Coming back:** `autorestart` and automatic login (FileVault off on a dedicated camera
+  computer) let a fully drained laptop start and sign in by itself when power returns, and the
+  launchd jobs bring everything back up.
+- A battery marked **Service Recommended** holds much less: plan to replace it, and check for
+  swelling now and then.

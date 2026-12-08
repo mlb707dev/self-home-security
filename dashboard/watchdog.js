@@ -80,6 +80,20 @@ async function problem(key, on, title, body, urgent, okTitle, okBody, info, okIn
   if (st.fails.dash === 3) kick('app.homecam.dashboard');
   await problem('dash', st.fails.dash >= 3, '🛠️ Home security app is not responding', 'It was restarted automatically. Cameras keep recording through the camera hub.', true);
 
+  // Home power. On a laptop a power cut shows up as running on its battery. Phones only hear about
+  // it if the modem and router still have power (a battery backup for them), so that is worth having.
+  const ps = process.platform === 'darwin' ? (spawnSync('pmset', ['-g', 'ps'], { encoding: 'utf8', timeout: 5000 }).stdout || '') : '';
+  if (/InternalBattery/.test(ps)) {
+    const tnow = Date.now(), onBatt = /'Battery Power'/.test(ps), pct = +((/(\d+)%/.exec(ps) || [])[1] || 0);
+    st.battSince = onBatt ? st.battSince || tnow : 0;
+    const mins = Math.round((tnow - (st.battSince || tnow)) / 60e3);
+    await problem('power', onBatt && tnow - st.battSince >= 60e3, '🔌 Power is out at home',
+      `The home computer switched to its own battery${mins ? ' ' + mins + ' min ago' : ''} and is at ${pct}%. Wired cameras are off until power returns; battery cameras keep working if the internet is up.`,
+      true, '🔌 Power is back at home', 'The home computer is plugged in again. Wired cameras come back on their own within a few minutes.');
+    await problem('powerlow', onBatt && pct <= 15, `🪫 Home computer battery at ${pct}%`,
+      'It will shut down soon. It starts again by itself when power returns, and recording resumes.', true, '🔋 Home computer battery OK', 'It is charging again.');
+  }
+
   // 2. the camera hub
   const hub = await get('https://127.0.0.1:10443/', true);
   st.fails.hub = hub ? 0 : (st.fails.hub || 0) + 1;

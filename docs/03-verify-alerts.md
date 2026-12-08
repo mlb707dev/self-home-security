@@ -49,7 +49,8 @@ off in the maker's app. The app also sends a "missed recordings" alert when that
 - **Camera down, back up or low battery**: that camera's page, with a card saying since when,
   why (battery flat, unreachable, not answering), its battery, its last recording, and how it is
   right now. A camera counts as down after 5 minutes unreachable.
-- **Neighborhood**: the Around you feed.
+- **Neighborhood**: that post at the top of Around you.
+- **Power out / back / home computer battery low**: the system status card.
 
 This works whether the app was closed or already open in the background.
 
