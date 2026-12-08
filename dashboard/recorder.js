@@ -16,12 +16,17 @@ const { spawn, execFile } = require('child_process');
 
 const DIR = process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam');
 const WORK = path.join(DIR, 'recording');
-const MAX = 5 * 60e3;              // longest single recording
+// Length: until motion ends plus the "after" time. Plain motion stops at 5 minutes (wind, rain,
+// a passing shadow shouldn't run a battery camera down). While a person is in view it keeps going
+// up to 10 minutes, and if they are still there a new recording starts straight away.
+const MAX = 10 * 60e3;             // longest single recording, while a person is in view
+const PLAIN_MAX = 5 * 60e3;        // longest with no person seen in the last 2 minutes
+const PERSON_HOLD = 30e3;          // a person seen this recently counts as motion still going on
 const MIN_BYTES = 60e3;            // anything smaller never got real video
 const DOORBELL_AFTER = 30;         // seconds kept after a doorbell press, at least
 
 let connectFn = null, camsettings = null, onClip = null, hooks = {}, attachedTo = null;
-const FRAME_SECS = MAX / 1000;    // look at a picture every second for the whole recording (a person can walk up well after the first motion)
+const FRAME_SECS = 10 * 60;        // look at a picture every second for the whole recording (a person can walk up well after the first motion)
 let lastError = null, made = 0, lastClip = null;
 const WARM_FILE = path.join(DIR, 'warm-cameras.json');   // cameras whose hub prebuffer this app switched on
 let warmOn = {}; try { warmOn = JSON.parse(fs.readFileSync(WARM_FILE, 'utf8')); } catch {}
@@ -77,13 +82,14 @@ function startLinked(name) {
   for (const n of also) { const d = byName.get(n); if (d && n !== name) begin(d, 'linked', name); }
 }
 
-async function begin(dev, kind, source) {
+async function begin(dev, kind, source, prev) {
   const id = dev.id, name = dev.name;
   if (kind !== 'linked') startLinked(name);
   const cur = active.get(id);
   if (cur) { cur.until = Math.max(cur.until, Date.now() + afterSecs(name, kind === 'ding') * 1000); if (kind === 'ding') cur.kind = 'ding'; return; }
   if (!wants(name)) return;
   const rec = { id, name, kind, source: kind === 'linked' ? source : null, trigger: Date.now(), until: Date.now() + afterSecs(name, kind === 'ding') * 1000, motion: kind === 'motion', proc: null, firstData: 0 };
+  if (prev) { rec.motion = prev.motion; rec.lastPerson = prev.lastPerson; rec.continued = true; }
   active.set(id, rec);
   try {
     const c = await connectFn();
@@ -110,7 +116,13 @@ async function begin(dev, kind, source) {
     let err = ''; proc.stderr.on('data', d => { err = (err + d).slice(-300); });
     const watch = setInterval(() => { try { if (!rec.firstData && fs.statSync(rec.file).size > 0) rec.firstData = Date.now(); } catch {} }, 250);
     watchFrames(rec);
-    proc.on('exit', () => { clearInterval(watch); fs.rmSync(rec.file.replace(/\.mp4$/, '-live.jpg'), { force: true }); rec.err = err; finish(rec).catch(e => { lastError = String(e.message || e); }); });
+    proc.on('exit', () => { clearInterval(watch); fs.rmSync(rec.file.replace(/\.mp4$/, '-live.jpg'), { force: true }); rec.err = err;
+      finish(rec).catch(e => { lastError = String(e.message || e); });
+      // still someone there at the 10-minute mark: carry on in a new recording
+      if (!rec.stopping && !rec.source && rec.lastPerson && Date.now() - rec.lastPerson < 2 * 60e3) {
+        setTimeout(() => { if (active.has(id)) return; begin(dev, 'motion', null, rec).catch(() => {}); }, 0);
+      }
+    });
   } catch (e) {
     active.delete(id); lastError = `${name}: ${String(e.message || e).slice(0, 160)}`;
   }
@@ -122,9 +134,12 @@ setInterval(() => {
     if (!rec.proc || rec.stopping) continue;
     if (rec.source && [...active.values()].some(r => r.name === rec.source && !r.stopping)) continue;   // linked: wait for the camera that saw it
     if (!rec.firstData && Date.now() - rec.trigger > 60e3) { rec.stopping = true; try { rec.proc.kill('SIGKILL'); } catch {} continue; }   // camera never woke
+    const person = rec.lastPerson && Date.now() - rec.lastPerson < PERSON_HOLD;
+    const plainCap = rec.firstData && Date.now() - rec.firstData > PLAIN_MAX && !(rec.lastPerson && Date.now() - rec.lastPerson < 2 * 60e3);
+    if (person && !plainCap) { rec.until = Math.max(rec.until, Date.now() + afterSecs(rec.name) * 1000); continue; }
     // the "after" time counts from real video too: the camera's wake-up doesn't eat into it
     const minEnd = rec.firstData ? rec.firstData + afterSecs(rec.name, rec.kind === 'ding') * 1000 : Infinity;
-    if (!rec.motion && Date.now() > rec.until && Date.now() > minEnd) { rec.stopping = true; try { rec.stopAt = Date.now(); rec.proc.stdin.write('q'); } catch {} setTimeout(() => { try { rec.proc.kill('SIGKILL'); } catch {} }, 10e3); }
+    if (plainCap || (!rec.motion && Date.now() > rec.until && Date.now() > minEnd)) { rec.stopping = true; try { rec.stopAt = Date.now(); rec.proc.stdin.write('q'); } catch {} setTimeout(() => { try { rec.proc.kill('SIGKILL'); } catch {} }, 10e3); }
   }
 }, 1000);
 

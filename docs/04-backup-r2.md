@@ -29,7 +29,22 @@ What lands on the drive:
 - `index.log`: one line per clip with camera, time and labels (person, vehicle, animal).
 - `settings/<date>/`: a nightly copy of cameras, camera settings, local-alert setup, branding and the clip list. The last 14 nights are kept. Passwords, sign-in keys and the camera service's database are **never** copied to the drive.
 
-Safety: if the drive is unplugged, nothing is written (the marker file is missing), so the internal disk never fills up by accident. Clips that have left the Mac's short cache play straight from the drive. When less than 8% of the drive is free, the oldest days are deleted first.
+Safety: if the drive is unplugged, nothing is written (the marker file is missing), so the internal disk never fills up by accident. Clips that have left the Mac's short cache play straight from the drive. When less than 8% of the drive is free, the oldest days are deleted first (a last resort; the rules below keep it from happening).
+
+**What is kept, and for how long** (nightly between 2 and 6 AM, shown under ☰ → Recordings and backups):
+
+- **Events** (a person, vehicle or animal, or a doorbell press) are kept as long as the drive allows.
+- **Nothing happened** (plain motion, live views) is removed after 30 days, and only when three
+  checks all find nothing: (1) no labels and not a doorbell press; (2) no alert and no event on any
+  camera within 2 minutes; (3) a last look at one picture every second, with a lower bar than normal
+  labelling. Anything found keeps the recording for good and adds its new labels to `index.log`.
+  A check that can't run keeps the recording too.
+- **Space:** the drive is never filled past 80%. Above that, nothing-happened recordings older than
+  a week go first (same checks), then the oldest events, until it is back under 75%. This only
+  happens when recordings are at least half of what is on the drive, so other files never cost
+  you events.
+- Every removal is written to `removed.log` on the drive (which recording, when, why).
+- Change the 30 days with `HOMECAM_ARCHIVE_PLAIN_DAYS` in the dashboard's launchd job.
 
 ## Why Cloudflare R2 (or similar)
 

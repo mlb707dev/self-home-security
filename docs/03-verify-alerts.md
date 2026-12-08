@@ -54,13 +54,32 @@ off in the maker's app. The app also sends a "missed recordings" alert when that
 
 This works whether the app was closed or already open in the background.
 
+## Outside check: when the whole home computer goes offline
+
+The watchdog runs on the home computer, so it can't report its own outage (power or internet out,
+or the computer down). An outside service can:
+
+1. Make a free account at [Healthchecks.io](https://healthchecks.io) (or a similar "heartbeat" /
+   cron monitor such as Better Stack or Cronitor).
+2. Add a check with **period 1 minute** and **grace 5 minutes**, and turn on how it should reach
+   you (email, or its app integrations such as ntfy, Pushover or Telegram, for a push on the phone).
+3. Copy its **ping address** (`https://hc-ping.com/…`) into ☰ → Recordings and backups →
+   **Outside check** → Save. The app calls it once to check it works.
+
+From then on the watchdog calls that address every minute while the app answers. When the calls
+stop for 5 minutes the service alerts you, and again when they come back. Camera problems don't
+stop the calls: those the app reports itself. The address is stored only on the home computer
+(`~/homecam/watchdog.json`).
+
 ## Snooze from the alert itself
 
 Every alert has **🔕 Snooze**: on its card when it opens, in Alert history, and next to each kind
 of alert and each camera under ☰ → Notifications. Choose what to quiet, that kind of alert (for
 example only neighborhood alerts, keeping motion) or everything from that camera, and for how
 long: 1 hour, until 7 AM, 1 day or 1 week. Only that phone goes quiet; everything is still
-recorded and listed in the app. A snoozed item shows **Resume** in Notifications until it ends.
+recorded and listed in the app: an alert no phone got (snoozed, paused or switched off) stays in
+Alert history marked 🔕 *Not sent*. **Send a test alert** in Around you setup goes through the
+same path, so a snoozed phone shows it there without a sound. A snoozed item shows **Resume** in Notifications until it ends.
 
 ## Watching a recording
 

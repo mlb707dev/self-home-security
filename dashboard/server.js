@@ -192,7 +192,8 @@ if (labeler && process.env.HOMECAM_LABELS !== 'readonly') recorder.start(live.co
     warmCamera(name, 60e3); notify('motion', { title: '🏃 Motion', body: `Motion at ${name}`, url: camUrl(name), tag: 'motion' }, 'motion|' + name, 5 * 60e3, name); },
 });
 // Copy downloaded clips to the external drive (if plugged in and set up) every 5 minutes.
-if (labeler) { const sweep = () => archive.sweep(labeler.clips(), labeler.cachedPath, labeler.thumbPath).catch(() => {}); setTimeout(sweep, 60e3); setInterval(sweep, 5 * 60e3); }
+if (labeler) { const sweep = () => archive.sweep(labeler.clips(), labeler.cachedPath, labeler.thumbPath)
+  .then(() => archive.tidy({ store: labeler.clips(), alerts: ALERTS, recheck: labeler.deepCheck })).catch(() => {}); setTimeout(sweep, 60e3); setInterval(sweep, 5 * 60e3); }
 
 // Motion the camera maker recorded in the last day that this computer did not record too (its
 // recorder only starts when the camera's motion alert reaches it). Live-view recordings don't
@@ -511,7 +512,7 @@ http.createServer(async (req, res) => {
       let version = null;
       try { const d = JSON.parse(fs.readFileSync(path.join(HOME, 'homecam', 'autodeploy.json'), 'utf8'));
         version = { sha: (d.deployed || '').slice(0, 7), at: d.deployedAt || null, checked: d.checked || null, problem: d.lastError || null }; } catch {}
-      return json(res, 200, { ...me, ...(version ? { version } : {}), drive: archive.status(), recorder: recorder.status(), cloud: cloud.status() });
+      return json(res, 200, { ...me, ...(version ? { version } : {}), drive: archive.status(), recorder: recorder.status(), cloud: cloud.status(), outside: outsideStatus() });
     }
     return json(res, 200, me);
   }
@@ -722,7 +723,8 @@ http.createServer(async (req, res) => {
       let j = {};
       try { j = (req.headers['content-type'] || '').includes('json') ? JSON.parse(body) : { text: body }; } catch { j = { text: body }; }
       try { const r = around.addText(j.text || j.message || j.body, j.from || j.sender, me.name);
-        if (r.saved && around.safety({ title: String(j.text || j.message || j.body || '') })) notify('around', { title: '💬 ' + (j.from ? 'Alert text from ' + String(j.from).slice(0, 20) : 'Alert text'), body: String(j.text || j.message || j.body || '').slice(0, 180), url: '/#/around', tag: 'text' }, 'text', 0, null, { link: (String(j.text || j.message || j.body || '').match(/https?:\/\/[^\s<>"')]+/) || [])[0] || null }); console.log(new Date().toISOString(), 'alert text received via', me.name); json(res, 200, r); }
+        if (r.saved && j.test === true) notify('around', { title: '✅ Test neighborhood alert', body: 'Neighborhood alerts reach this phone. Snoozed phones keep it in Alert history without a sound.', url: '/#/around', tag: 'text' }, 'test-around', 0, null);
+        else if (r.saved && around.safety({ title: String(j.text || j.message || j.body || '') })) notify('around', { title: '💬 ' + (j.from ? 'Alert text from ' + String(j.from).slice(0, 20) : 'Alert text'), body: String(j.text || j.message || j.body || '').slice(0, 180), url: '/#/around', tag: 'text' }, 'text', 0, null, { link: (String(j.text || j.message || j.body || '').match(/https?:\/\/[^\s<>"')]+/) || [])[0] || null }); console.log(new Date().toISOString(), 'alert text received via', me.name); json(res, 200, r); }
       catch (e) { json(res, 400, { error: String(e.message || e) }); }
     });
   }
@@ -739,7 +741,7 @@ http.createServer(async (req, res) => {
         if (url.pathname === '/api/push/status') return json(res, 200, push.find(String(ep || '')) || { prefs: null });
         if (url.pathname === '/api/push/prefs') { const p = push.update(String(ep || ''), j.prefs || {}); return p ? json(res, 200, { prefs: p }) : json(res, 404, { error: 'not subscribed' }); }
         if (url.pathname === '/api/push/unsubscribe') { push.remove(String(ep || '')); console.log(new Date().toISOString(), 'notifications off for', me.name); return json(res, 200, { ok: true }); }
-        if (url.pathname === '/api/push/test') { const r = await push.send('test', { title: '✅ Notifications work', body: 'This phone will get the alerts you chose. Tap to see your alert history.', url: '/#/alerts', tag: 'test' }, pushContact(), String(ep || '')); if (r.sent) logAlert({ ...newAlert('test', { title: '✅ Test notification', body: 'Sent from Notifications settings' }).a, url: '/#/alerts', sent: r.sent }); return json(res, r.sent ? 200 : 502, r); }
+        if (url.pathname === '/api/push/test') { const r = await push.send('test', { title: '✅ Notifications work', body: 'This phone will get the alerts you chose. Tap to see your alert history.', url: '/#/alerts', tag: 'test' }, pushContact(), String(ep || '')); logAlert({ ...newAlert('test', { title: '✅ Test notification', body: 'Sent from Notifications settings' }).a, url: '/#/alerts', ...(r.sent ? { sent: r.sent } : { held: true }) }); return json(res, r.sent ? 200 : 502, r); }
       } catch (e) { return json(res, 400, { error: String(e.message || e).slice(0, 120) }); }
       json(res, 404, { error: 'not found' });
     });
@@ -767,6 +769,27 @@ http.createServer(async (req, res) => {
     return req.on('end', async () => {
       try { const saved = await around.setConfig(JSON.parse(body)); console.log(new Date().toISOString(), 'around-you settings saved by', me.name); json(res, 200, saved); }
       catch (e) { json(res, 400, { error: String(e.message || e).slice(0, 100) }); }
+    });
+  }
+  // Outside check (watchdog heartbeat address): only the address's host is ever shown back.
+  if (url.pathname === '/api/outside') {
+    if (!admin) return json(res, 403, { error: 'admins only' });
+    if (req.method !== 'POST') return json(res, 200, outsideStatus());
+    if (!(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 400, { error: 'bad request' });
+    return body(req, 2000, async j => { j = j || {};
+      const F = path.join(HOME, 'homecam', 'watchdog.json');
+      let c = {}; try { c = JSON.parse(fs.readFileSync(F, 'utf8')); } catch {}
+      if (j.off === true) delete c.heartbeatUrl;
+      else {
+        let u; try { u = new URL(String(j.url || '').trim()); } catch {}
+        if (!u || u.protocol !== 'https:' || u.href.length > 300) return json(res, 400, { error: 'Paste the full https:// address the service gave you.' });
+        const r = await fetch(u.href, { signal: AbortSignal.timeout(10000) }).catch(e => ({ ok: false, status: String(e.message || e).slice(0, 60) }));
+        if (!r.ok) return json(res, 400, { error: 'That address did not answer (' + r.status + '). Check it and try again.' });
+        c.heartbeatUrl = u.href;
+      }
+      fs.writeFileSync(F + '.tmp', JSON.stringify(c, null, 1), { mode: 0o600 }); fs.renameSync(F + '.tmp', F);
+      console.log(new Date().toISOString(), 'outside check', j.off === true ? 'removed' : 'set', 'by', me.name);
+      json(res, 200, outsideStatus());
     });
   }
   if (url.pathname.startsWith('/api/cloud')) {
@@ -903,17 +926,24 @@ let ALERTS = [];
 try { ALERTS = JSON.parse(fs.readFileSync(ALERTS_FILE, 'utf8')).filter(a => a && a.id); } catch {}
 // Saved whole and in one step (temp file, then rename): two quick saves used to overlap and leave
 // a garbled file, which lost the alert history on the next restart.
+function outsideStatus() {
+  let c = {}, s = {}; try { c = JSON.parse(fs.readFileSync(path.join(HOME, 'homecam', 'watchdog.json'), 'utf8')); } catch {}
+  try { s = JSON.parse(fs.readFileSync(path.join(HOME, 'homecam', 'watchdog-state.json'), 'utf8')); } catch {}
+  let host = null; try { host = c.heartbeatUrl ? new URL(c.heartbeatUrl).host : null; } catch {}
+  return { set: !!host, host, last: s.beat || null, lastOk: s.beatOk || null };
+}
 function saveAlerts() {
   try { fs.writeFileSync(ALERTS_FILE + '.tmp', JSON.stringify(ALERTS), { mode: 0o600 }); fs.renameSync(ALERTS_FILE + '.tmp', ALERTS_FILE); }
   catch (e) { console.log(new Date().toISOString(), 'alert history not saved:', e.message); }
 }
 function logAlert(a) {
-  ALERTS.unshift(a); ALERTS = ALERTS.filter(x => Date.now() - x.at < 30 * 864e5).slice(0, 300);
+  ALERTS.unshift(a); ALERTS = ALERTS.filter(x => Date.now() - x.at < 30 * 864e5).slice(0, 600);
   saveAlerts();
 }
-// Kept only if at least one phone got it.
+// An alert no phone got (snoozed, paused, quiet hours or switched off everywhere) stays in the
+// history marked held: a snooze silences the phone, it doesn't hide what happened.
 function settleAlert(a, sent) {
-  if (sent) a.sent = sent; else ALERTS = ALERTS.filter(x => x !== a);
+  if (sent) { a.sent = sent; delete a.held; } else a.held = true;
   saveAlerts();
 }
 function newAlert(kind, msg, camera, extra) {
@@ -955,10 +985,13 @@ async function warmCamera(by, ms) {
 // the full clip, because one picture can't tell a parked car from a moving one.
 const FAST = new Map();      // kind|camera -> last fast alert
 async function fastLook(name, jpg, rec) {
-  if (!push.count() || !labeler) return;
+  if (!labeler) return;
   const cs = camsettings.get(name), opt = camsettings.options(cs);
   const dets = await labeler.detectFrame(jpg).catch(() => null);
   if (!dets) return;
+  // the recorder keeps going (and starts a new recording) while a person is in view
+  if (dets.some(d => d.c === 'person' && d.s >= opt.min && opt.keep(d))) rec.lastPerson = Date.now();
+  if (!push.count()) return;
   rec.hits = rec.hits || {};
   for (const kind of ['person', 'animal']) {
     if (cs.show[kind] === false || (rec.alerted || {})[kind]) continue;

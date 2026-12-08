@@ -1160,8 +1160,8 @@ function wireAroundSetup(A) {
   const mg = $('amchange'); if (mg) mg.onclick = () => { S.aMailEdit = true; render(); };
   const mo = $('amoff'); if (mo) mo.onclick = () => { if (confirm('Stop reading this mailbox? Its saved password is removed from the home computer.')) mailPost({ off:true }, () => '✅ Stopped. The password was removed.'); };
   $('atest').onclick = async () => {
-    const r = await fetch('/api/around/inbox', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ text:'Test alert from Home Security. If you can read this, alert texts will show up here.', from:'Test' }) });
-    S.aMsg = r.ok ? '✅ Test alert added to the feed below.' : 'Test failed.'; await loadAround(true); render();
+    const r = await fetch('/api/around/inbox', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ text:'Test alert from Home Security. If you can read this, alert texts will show up here.', from:'Test', test:true }) });
+    S.aMsg = r.ok ? '✅ Test sent: it is in the feed below and in Alert history, and buzzes every phone that has neighborhood alerts on and not snoozed.' : 'Test failed.'; await loadAround(true); render();
   };
   $('afadd').onclick = () => {
     const url = $('afurl').value.trim(), name = $('afname').value.trim();
@@ -1298,7 +1298,10 @@ function renderBackups() {
     : line('🎥', 'Recorder', `${R.recording.length ? 'Recording ' + esc(R.recording.join(', ')) + ' now' : 'Waiting for motion'} · ${R.made} clips since the last restart${R.lastClip ? ', newest ' + ago(R.lastClip) : ''}. Switch cameras on or off in Camera settings.`, R.lastError);
   const drv = !D || !D.configured ? line('💾', 'Archive drive', 'Not set up. See the backup guide.')
     : !D.connected ? line('💾', 'Archive drive', 'Not connected: clips stay on this computer until it is plugged back in.')
-    : line('💾', 'Archive drive', `${D.clips} clips kept · ${D.freeGB} of ${D.sizeGB} GB free · checked every 5 minutes.`, D.lastError);
+    : line('💾', 'Archive drive', `${D.clips} clips kept · ${D.freeGB} of ${D.sizeGB} GB free · checked every 5 minutes. Recordings with a person, vehicle, animal or doorbell press are kept as long as the drive allows (it is never filled past 80%); ones where nothing happened go after ${D.keepPlainDays || 30} days, only after three checks find nothing: their labels, alerts and events within 2 minutes, and a second-by-second look.${D.tidy ? ` Last tidy ${ago(D.tidy.at)}: ${D.tidy.removed} removed, ${D.tidy.kept} kept after the closer look.` : ''}`, D.lastError);
+  const O = M.outside || {};
+  const out = O.set ? line('🛰️', 'Outside check', `Calling ${esc(O.host)} every minute${O.lastOk ? ', last answer ' + ago(O.lastOk) : ''}. If the calls stop (power or internet out, or this computer down), that service alerts you.`, O.last && !O.last.ok ? 'The last call did not get through.' : '')
+    : line('🛰️', 'Outside check', 'Not set up. This computer can\'t report its own outage: an outside service can. Make a free check at Healthchecks.io (or similar) with period 1 minute and grace 5 minutes, turn on its email or app alerts, and paste its ping address here.');
   const cld = !C.configured ? line('☁️', 'Cloud backup', 'Not set up yet. Every clip would be sent offsite, encrypted, the moment it lands here.')
     : line('☁️', 'Cloud backup', `${esc(C.bucket)} · ${C.objects} files, ${C.usedGB} of ${C.capGB} GB · ${C.busy ? 'sending now' : C.lastUpload ? 'last sent ' + ago(C.lastUpload) : 'nothing sent yet'}. Every clip goes first, the moment it lands; ordinary motion is kept 30 days, people, vehicles and doorbell presses 12 months.`, C.lastError);
   const form = `<div class="note" style="margin-top:10px">In your storage provider (for Cloudflare: R2 → your bucket → Manage API tokens), create a key with <b>Object Read &amp; Write</b> for <b>this one bucket only</b>, then paste its details here. They are stored only on this computer and never shown again.</div>
@@ -1310,13 +1313,18 @@ function renderBackups() {
       <button class="big-btn red" id="cSave" style="background:var(--blue)">Check and save</button>
     </div>`;
   $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec">Recordings and backups</h2>
-    ${rec}${drv}${cld}
+    ${rec}${drv}${cld}${out}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input class="field" id="oUrl" placeholder="Outside check ping address (https://…)" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:220px;margin:0"><button class="chip" id="oSave">${O.set ? 'Change' : 'Save'}</button>${O.set ? '<button class="chip" id="oOff">Remove</button>' : ''}</div>
     ${!C.configured || S.bForm ? form : `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="chip" id="cChange">Change cloud settings</button><button class="chip" id="cKey">Show recovery key</button></div>`}
     ${S.bKey ? `<div class="warn" style="margin-top:10px">Recovery key: save it in your password manager now. Without it, nobody (you included) can open the cloud backups if this computer is lost.<div style="font-family:ui-monospace,monospace;word-break:break-all;margin-top:8px;user-select:all">${esc(S.bKey)}</div></div>` : ''}
     <div id="bmsg">${S.bMsg ? `<div class="note">${esc(S.bMsg)}</div>` : ''}</div>`;
   $('back').onclick = () => { S.view = null; S.bKey = null; S.bVals = null; window.scrollTo(0, 0); render(); };
   if ($('cEnd') && S.bVals) { $('cEnd').value = S.bVals.endpoint || ''; $('cBkt').value = S.bVals.bucket || ''; $('cId').value = S.bVals.accessKeyId || ''; $('cSec').value = S.bVals.secretAccessKey || ''; }
   const ch = $('cChange'); if (ch) ch.onclick = () => { S.bForm = true; renderBackups(); };
+  const oPost = async body => { const r = await fetch('/api/outside', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(body) }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {}; S.bMsg = r && r.ok ? (body.off ? 'Outside check removed.' : '✅ Saved and answered. The service now hears from this computer every minute.') : (j.error || 'Not saved.'); await loadMe(); renderBackups(); };
+  $('oSave').onclick = () => { const v = $('oUrl').value.trim(); if (!v) return $('oUrl').focus(); $('oSave').disabled = true; oPost({ url:v }); };
+  const oo = $('oOff'); if (oo) oo.onclick = () => { if (confirm('Remove the outside check? You would no longer hear if this computer goes offline.')) oPost({ off:true }); };
   const k = $('cKey'); if (k) k.onclick = async () => {
     if (!confirm('Show the recovery key on this screen? Anyone who sees it, and has the cloud files, could open your recordings.')) return;
     const r = await fetch('/api/cloud/key', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ confirm:true }) });
@@ -2146,11 +2154,11 @@ function renderAlerts() {
     const link = a.link && /^https:\/\//.test(a.link) ? `<a class="play" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer" data-stop="1">Read the post ↗</a>` : '';
     const go_ = (a.clip ? '<span class="play">▶ Play</span>' : a.camera ? '<span class="play">View camera</span>' : '') + (SNZ_NAME[a.kind] ? `<span class="play" data-asz="${esc(a.id)}" style="margin-left:14px">🔕 Snooze</span>` : '');
     html += `<div class="ev" data-al="${esc(a.id)}">${pic}
-      <div style="min-width:0"><div class="t">${esc(a.title || '')} <span class="tags">${tagsOf(a.labels ? [{ labels: a.labels }] : [])}</span></div><div class="m">${esc(a.body || '')}</div><div class="m">${go_}${link}</div></div>
+      <div style="min-width:0"><div class="t">${esc(a.title || '')} <span class="tags">${tagsOf(a.labels ? [{ labels: a.labels }] : [])}</span></div><div class="m">${esc(a.body || '')}</div>${a.held ? '<div class="m" style="color:var(--mid)">🔕 Not sent: snoozed or off on every phone</div>' : ''}<div class="m">${go_}${link}</div></div>
       <div class="time">${fmtTime(a.at)}</div></div>`;
   }
   $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec"><span>Alert history</span><button class="chip" id="alset">⚙ Alert settings</button></h2>
-    <div class="note" style="margin-top:0">Everything sent to your phones over the last 30 days. Tap an alert to open the recording, the camera or the post behind it.</div>
+    <div class="note" style="margin-top:0">Everything from the last 30 days, including alerts a snooze kept quiet (marked 🔕). Tap an alert to open the recording, the camera or the post behind it.</div>
     ${L === null ? '<div class="empty">Loading…</div>' : html || '<div class="empty">Nothing yet. Alerts appear here as they are sent.</div>'}`;
   $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
   document.querySelectorAll('[data-stop]').forEach(x => x.onclick = ev => ev.stopPropagation());

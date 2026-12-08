@@ -174,8 +174,8 @@ async function labelOne(c, det, id) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-'));
   try {
     const secs = Math.max(4, (r.dur || 30000) / 1000);
-    // one look every 2 seconds (between 12 and 90 looks): someone on screen for a few seconds isn't missed
-    const n = Math.max(FRAMES, Math.min(90, Math.ceil(secs / 2)));
+    // one look every 2 seconds (between 12 and 150 looks; a 10-minute recording gets one every 4 s): someone on screen for a few seconds isn't missed
+    const n = Math.max(FRAMES, Math.min(150, Math.ceil(secs / 2)));
     const ffmpeg = await c.mediaManager.getFFmpegPath();
     await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', cached(id),
       '-vf', `fps=${(n / secs).toFixed(3)},scale=640:-2`, '-frames:v', String(n), '-q:v', '5', path.join(tmp, 'f%03d.jpg')]);
@@ -284,6 +284,26 @@ function addOwn(id, rec, file, thumb) {
   if (!labelQueue.includes(id)) labelQueue.unshift(id);
 }
 
+// Last look before a recording with nothing found is deleted from the archive drive: one picture
+// every second (up to 600), and a lower bar than normal labelling (any person, animal or moving
+// vehicle at 35% in two pictures, or 60% in one). Returns the labels found ({} = nothing), or
+// null when the check couldn't run (then the recording is kept).
+async function deepCheck(file, durMs) {
+  const c = await connectFn(), det = await findDetector(c); if (!det) return null;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-deep-'));
+  try {
+    const secs = Math.max(4, Math.min(600, (durMs || 60e3) / 1000));
+    const ffmpeg = await c.mediaManager.getFFmpegPath();
+    await new Promise((res, rej) => execFile(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-threads', '2', '-i', file, '-vf', 'fps=1,scale=640:-2', '-frames:v', String(Math.ceil(secs)), '-q:v', '5', path.join(tmp, 'f%04d.jpg')], { timeout: 900e3 }, e => e ? rej(e) : res()));   // a long clip off the drive can take minutes
+    const frames = fs.readdirSync(tmp).filter(f => f.endsWith('.jpg')).sort();
+    if (!frames.length) return null;
+    const per = [];
+    for (const f of frames) per.push(await detect(c, det, fs.readFileSync(path.join(tmp, f))));
+    return summarize(per, { min: 0.35, strong: 0.6, vmin: 0.5, keep: () => true });
+  } catch { return null; }
+  finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 const KIND = { p: 'person', v: 'vehicle', a: 'animal' };
 // Labels for a clip under a camera's current settings (null when the clip has no saved positions).
 function relabel(r, opt) {
@@ -295,7 +315,7 @@ function relabel(r, opt) {
 setTimeout(() => { try { trimCache(); } catch {} }, 2 * 60e3); setInterval(() => { try { trimCache(); } catch {} }, 30 * 60e3);
 
 module.exports = {
-  start, stream, relabel,
+  start, stream, relabel, deepCheck,
   // detections in one picture (for fast alerts while a recording is still running)
   detectFrame: async jpg => { const c = await connectFn(), det = await findDetector(c); return det ? detect(c, det, jpg) : null; }, clips: () => store, cachedPath: cached, addOwn, thumbPath: id => path.join(THUMBS, id + '.jpg'),
   status: () => ({ lastRun, lastError, clips: Object.keys(store).length, labelQueue: labelQueue.length, cached: fs.readdirSync(CACHE).length, hot: [...hot.entries()].filter(([, t]) => t > Date.now()).map(([n]) => n) }),

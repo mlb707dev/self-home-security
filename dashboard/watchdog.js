@@ -7,8 +7,10 @@
 //    failing, no events from any camera for half a day, the disk nearly full -> a notification,
 //    and another when it is back to normal
 // Urgent problems are sent at any hour; routine ones (a low battery) wait for the daytime.
-// An optional heartbeat address in ~/homecam/watchdog.json ("heartbeatUrl") is called each
-// minute while all is well, so an outside service can alert if this computer goes quiet.
+// Outside check: an optional heartbeat address in ~/homecam/watchdog.json ("heartbeatUrl", set from
+// the app under Recordings and backups) is called each minute while the app answers. An outside
+// service (Healthchecks.io or similar) alerts the owner when the calls stop: power or internet out
+// at home, or this computer down. Camera problems don't stop it; the app reports those itself.
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -146,8 +148,12 @@ async function problem(key, on, title, body, urgent, okTitle, okBody, info, okIn
     await problem('disk', h.diskFreeGB != null && h.diskFreeGB < 5, `💽 Computer disk nearly full (${h.diskFreeGB} GB free)`, 'Old clips are trimmed automatically; if this persists, check the archive drive.', true);
   }
 
-  // 4. outside heartbeat: only while everything is healthy
-  if (conf.heartbeatUrl && /^https:\/\//.test(conf.heartbeatUrl) && h && !Object.keys(st.open).length) await get(conf.heartbeatUrl);
+  // 4. outside heartbeat: while the app answers
+  if (conf.heartbeatUrl && /^https:\/\//.test(conf.heartbeatUrl) && h) {
+    const r = await get(conf.heartbeatUrl);
+    st.beat = { at: Date.now(), ok: !!(r && r.status >= 200 && r.status < 300) };
+    if (st.beat.ok) st.beatOk = st.beat.at;
+  }
 
   fs.writeFileSync(STATE, JSON.stringify(st));
 })().catch(e => log('error ' + (e.stack || e)));
