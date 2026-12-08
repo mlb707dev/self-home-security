@@ -202,7 +202,8 @@ function missedRecordings() {
   const since = Date.now() - 864e5, all = Object.values(labeler.clips()).filter(r => r.start > since);
   const by = {};
   for (const r of all) {
-    if (r.live || /on_demand/.test(r.kind || '')) continue;
+    // the maker's live views are not events; our own recordings of any kind (linked ones too) cover one
+    if (r.live || (!r.own && /on_demand/.test(r.kind || ''))) continue;
     const c = by[r.camera] = by[r.camera] || { name: r.camera, of: 0, missed: 0, own: [] };
     if (r.own) c.own.push(r); else c.of++;
   }
