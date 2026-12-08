@@ -71,11 +71,14 @@ The home computer fetches everything, so phones never contact these sites.
      town. Many US police departments post road closures, evacuations and safety notices there.
    - **📰 Local safety news** for your town.
    - **Local feeds**: add any RSS feed (city news, school district, local paper).
-4. Under **Neighborhood apps**, add buttons for the apps you already use (for example Nextdoor,
+4. Under **Only very local**, add your neighborhood, nearby streets, parks or schools. News and
+   police posts show only when they name your town or one of these words, so regional stories
+   stay out. These words are kept only on the home computer.
+5. Under **Neighborhood apps**, add buttons for the apps you already use (for example Nextdoor,
    Ring Neighbors or Citizen) or your police department's public crime map. Each button opens
    the installed app, already signed in, or the website if the app isn't there. Their posts stay in
    those apps, because none of them offers a public feed.
-5. Optional: forward local police or city alert texts from your phone (the steps are on the
+6. Optional: forward local police or city alert texts from your phone (the steps are on the
    setup screen).
 
 The feed refreshes every minute while it is open. Weather is checked every minute and the other

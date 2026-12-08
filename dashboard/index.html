@@ -910,7 +910,7 @@ function renderAround() {
     ${S.aTab === 'history' && !empty ? aroundHistHtml(row) : `
     ${A.updated ? `<div class="note" style="margin:0 0 8px">Newest first · updated ${esc(ago(A.updated))} · refreshes every minute while open</div>` : ''}
     ${A.items.length ? A.items.map(row).join('') : empty ? '' : '<div class="empty">Nothing new nearby in the last week.</div>'}`}
-    <div class="note">Sources: US National Weather Service alerts, police and city alerts posted to Nixle for your town, a local news search for your town, the feeds you add and alert texts forwarded from your phones. Tap a post to open the original. Posts inside neighborhood apps stay in those apps (they don't offer a feed); the buttons at the top open those apps, already signed in. Your location stays on the home computer, rounded to about 1 km.</div>`;
+    <div class="note">Only very local: news and police posts show when they name ${A.town ? esc(A.town) : 'your town'}${(A.localTerms || []).length ? ' or your local words' : ''}. Sources: US National Weather Service alerts for your spot, police and city alerts posted to Nixle, news about your town, the feeds you add and alert texts forwarded from your phones. Tap a post to open the original. Posts inside neighborhood apps stay in those apps (they don't offer a feed); the buttons at the top open those apps, already signed in. Your location stays on the home computer, rounded to about 1 km.</div>`;
   $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
   // Neighborhood buttons open the installed app (signed in); if it doesn't open, a link to the
   // website appears (a tap is needed: phones block pages opened by a timer).
@@ -932,6 +932,12 @@ function renderAround() {
 function aroundSetup(A) {
   return `<div class="opt" style="display:block">
     <div class="setrow" style="margin:0 0 8px"><span>Your area<small>${A.located ? esc(A.place ? A.place + (A.state ? ', ' + A.state : '') : 'Set') : 'Not set yet'}</small></span><button class="chip primary" id="aloc">📍 Use this phone's location</button></div>
+    <h2 class="sec">Only very local</h2>
+    <div class="note" style="margin-top:0">News and police posts show only when they name ${A.town ? '<b>' + esc(A.town) + '</b>' : 'your town'}${(A.localTerms || []).length ? ' or ' + A.localTerms.map(t => '<b>' + esc(t) + '</b>').join(', ') : ''}. Add your neighborhood, nearby streets, parks or schools to catch posts that name them.</div>
+    ${(A.localTerms || []).map((t, i) => `<div class="zrow"><b>${esc(t)}</b><button class="btn" style="font-size:12px;color:#ffb4b4;padding:0 10px" data-ltrm="${i}">Remove</button></div>`).join('')}
+    <input class="field" id="altword" placeholder="A local name, e.g. your neighborhood or street" maxlength="40" autocomplete="off">
+    <button class="chip" id="altadd">+ Add local word</button>
+    <h2 class="sec">Sources</h2>
     <div class="setrow"><span>⚠️ Weather and emergency alerts<small>US National Weather Service</small></span><button class="switch ${A.weather ? 'on' : ''}" data-asw="weather" aria-label="Weather alerts"></button></div>
     <div class="setrow"><span>🚓 Police and city alerts<small>Posted to Nixle by local agencies</small></span><button class="switch ${A.nixle !== false ? 'on' : ''}" data-asw="nixle" aria-label="Police and city alerts"></button></div>
     <div class="setrow"><span>📰 Local safety news<small>Police, fire, crime and road news for your town</small></span><button class="switch ${A.news ? 'on' : ''}" data-asw="news" aria-label="Local news"></button></div>
@@ -966,7 +972,9 @@ async function aroundSave(body, msg) {
   if (S.view === 'around') render();
 }
 function wireAroundSetup(A) {
-  const base = () => ({ weather:A.weather, news:A.news, nixle:A.nixle !== false, feeds:A.feeds, links:A.links || [] });
+  const base = () => ({ weather:A.weather, news:A.news, nixle:A.nixle !== false, feeds:A.feeds, links:A.links || [], localTerms:A.localTerms || [] });
+  document.querySelectorAll('[data-ltrm]').forEach(b => b.onclick = () => aroundSave({ ...base(), localTerms:(A.localTerms || []).filter((_, i) => i !== +b.dataset.ltrm) }, '✅ Removed.'));
+  $('altadd').onclick = () => { const w = $('altword').value.trim(); if (w.length < 3) { $('altword').focus(); return; } aroundSave({ ...base(), localTerms:[...(A.localTerms || []), w] }, '✅ Added. Posts naming it now show here.'); };
   $('aloc').onclick = () => {
     if (!navigator.geolocation) { S.aMsg = 'This browser cannot share its location.'; return render(); }
     $('aloc').textContent = '📍 Finding you…';

@@ -40,6 +40,20 @@ const okUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' 
 // An app link such as name:// (never a web, script or file address).
 const okApp = u => typeof u === 'string' && /^[a-z][a-z0-9+.-]{1,30}:\/\/[\w\-./?=&%]*$/i.test(u) && !/^(https?|javascript|data|file|blob|about):/i.test(u) ? u : null;
 const round2 = v => Math.round(+v * 100) / 100;
+// Only very local posts: news and police/city posts must name the town or one of the household's
+// own local words (a neighborhood, a street, a park), kept only in around.json on this computer.
+// Weather alerts are for the home's own spot, and the household's own feeds and texts are kept as they are.
+const townWord = place => String(place || '').replace(/\s+(city|town|village|township|borough)$/i, '').trim();
+function localTerms(cfg) {
+  const t = [townWord(cfg.place), ...(Array.isArray(cfg.localTerms) ? cfg.localTerms : [])].map(x => String(x || '').trim()).filter(x => x.length > 2);
+  return [...new Set(t.map(x => x.toLowerCase()))];
+}
+const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function isLocal(i, terms) {
+  if (!['news', 'official'].includes(i.kind) || !terms.length) return true;
+  const t = `${i.title} ${i.detail || ''} ${i.kind === 'official' ? i.source || '' : ''}`;
+  return terms.some(w => new RegExp('(^|[^\\p{L}])' + esc(w) + '($|[^\\p{L}])', 'iu').test(t));
+}
 
 async function get(url, accept) {
   const r = await fetch(url, { headers: { 'user-agent': UA, accept: accept || '*/*' }, signal: AbortSignal.timeout(12000), redirect: 'follow' });
@@ -64,6 +78,8 @@ async function setConfig(input) {
         app: okApp(f && f.app) || ((cur.links || []).find(x => x.url === okUrl(f && f.url)) || {}).app || undefined }))
       .filter(f => f.url && f.name),
     lat: cur.lat, lon: cur.lon, place: cur.place, state: cur.state,
+    localTerms: (Array.isArray(input.localTerms) ? input.localTerms : cur.localTerms || []).slice(0, 20)
+      .map(x => String(x || '').replace(/[^\p{L}\p{N} .'&-]/gu, '').trim().slice(0, 40)).filter(x => x.length > 2),
   };
   if (input.lat != null && input.lon != null) {
     const lat = round2(input.lat), lon = round2(input.lon);
@@ -81,7 +97,7 @@ async function setConfig(input) {
   cache = { at: 0, data: null }; srcCache.clear(); gen++;
   return publicCfg(cfg);
 }
-const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, nixle: c.nixle !== false, feeds: c.feeds, links: (c.links || []).map(l => ({ ...l, app: okApp(l.app) || undefined })), texts: readInbox().length });
+const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, nixle: c.nixle !== false, localTerms: c.localTerms || [], town: townWord(c.place) || null, feeds: c.feeds, links: (c.links || []).map(l => ({ ...l, app: okApp(l.app) || undefined })), texts: readInbox().length });
 
 // ---- forwarded alert texts ----
 function readInbox() { try { return JSON.parse(fs.readFileSync(INBOX, 'utf8')); } catch { return []; } }
@@ -160,9 +176,10 @@ async function build() {
     return out;
   }).then(x => items.push(...x)).catch(e => errors.push('alerts: ' + e.message)));
   if (cfg.place && cfg.news) jobs.push(source('news', SRC_TTL.news, async () => {
-    const q = `"${cfg.place}" ${cfg.state || ''} (police OR crime OR fire OR theft OR "road closure" OR emergency) when:7d`;
+    // everything about the town from the last two weeks; only posts naming it (or a local word) are kept
+    const q = `"${cfg.place}" ${cfg.state || ''} when:14d`;
     const xml = await (await get('https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=' + encodeURIComponent(q), 'application/rss+xml')).text();
-    return parseFeed(xml, 'Local news', 'news').slice(0, 25);
+    return parseFeed(xml, 'Local news', 'news').slice(0, 40);
   }).then(x => items.push(...x)).catch(e => errors.push('news: ' + e.message)));
   if (cfg.place && cfg.state && cfg.nixle !== false && /^[A-Za-z]{2}$/.test(cfg.state)) jobs.push(source('nixle', SRC_TTL.nixle, async () => {
     const slug = cfg.place.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -175,10 +192,11 @@ async function build() {
   }).then(x => items.push(...x)).catch(e => errors.push(f.name + ': ' + e.message)));
   await Promise.all(jobs);
   items.push(...textItems());
-  // Newest first, like a social feed. Official alerts are rare, so they stay for 30 days; the rest a week.
-  const weekAgo = Date.now() - 7 * 864e5, monthAgo = Date.now() - 30 * 864e5;
-  const seen = new Set();
-  const list = items.filter(i => (i.kind === 'alert' || !i.time || i.time > (i.kind === 'official' ? monthAgo : weekAgo)) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
+  // Newest first, like a social feed, and only very local. Official alerts are rare, so they stay
+  // for 30 days; news two weeks; the rest a week.
+  const weekAgo = Date.now() - 7 * 864e5, twoWeeks = Date.now() - 14 * 864e5, monthAgo = Date.now() - 30 * 864e5;
+  const seen = new Set(), terms = localTerms(cfg);
+  const list = items.filter(i => isLocal(i, terms) && (i.kind === 'alert' || !i.time || i.time > (i.kind === 'official' ? monthAgo : i.kind === 'news' ? twoWeeks : weekAgo)) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
     .sort((a, b) => (b.time || 0) - (a.time || 0))
     .slice(0, 80);
   try { remember(list); } catch (e) { errors.push('history: ' + e.message); }
@@ -218,7 +236,7 @@ function remember(items) {
   return added;
 }
 function markAlerted(i) { const h = readHist(), k = hkey(i), x = h.find(y => hkey(y) === k); if (x && !x.alerted) { x.alerted = Date.now(); saveHist(); } }
-const history = () => readHist();
+const history = () => { const terms = localTerms(readCfg()); return readHist().filter(i => isLocal(i, terms)); };   // same local rule as the feed
 
 // Which local posts are worth a phone alert: crime, suspicious activity and danger, any hour.
 // Pet posts (lost / found / missing animals) never alert, unless an animal attacked someone.
