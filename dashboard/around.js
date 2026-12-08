@@ -1,6 +1,7 @@
 // "Around you": local alerts and news in the app, from open sources only.
 //  - Weather and emergency alerts from the US National Weather Service (api.weather.gov).
-//  - Local safety news for the home's town (Google News search feed), optional and off by default.
+//  - Local safety news, optional and off by default, kept only when a story names a street inside
+//    the household's drawn area (or one of its own local words).
 //  - Official police, fire and city alerts for the home's town from the public Nixle alert wire
 //    (local.nixle.com), which many US police departments post to.
 //  - Any RSS/Atom feeds the household adds (city, police department, school district, local paper).
@@ -44,7 +45,8 @@ const okUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' 
 // An app link such as name:// (never a web, script or file address).
 const okApp = u => typeof u === 'string' && /^[a-z][a-z0-9+.-]{1,30}:\/\/[\w\-./?=&%]*$/i.test(u) && !/^(https?|javascript|data|file|blob|about):/i.test(u) ? u : null;
 const round2 = v => Math.round(+v * 100) / 100;
-// Only very local posts: news and police/city posts must name the town or one of the household's
+// Only very local posts: news must name a street inside the drawn area or a local word (checked
+// where it is fetched); police/city posts must name the town or one of the household's
 // own local words (a neighborhood, a street, a park), kept only in around.json on this computer.
 // Weather alerts are for the home's own spot, and the household's own feeds and texts are kept as they are.
 const STATES = { AL:'Alabama', AK:'Alaska', AZ:'Arizona', AR:'Arkansas', CA:'California', CO:'Colorado', CT:'Connecticut', DE:'Delaware', FL:'Florida', GA:'Georgia', HI:'Hawaii', ID:'Idaho', IL:'Illinois', IN:'Indiana', IA:'Iowa', KS:'Kansas', KY:'Kentucky', LA:'Louisiana', ME:'Maine', MD:'Maryland', MA:'Massachusetts', MI:'Michigan', MN:'Minnesota', MS:'Mississippi', MO:'Missouri', MT:'Montana', NE:'Nebraska', NV:'Nevada', NH:'New Hampshire', NJ:'New Jersey', NM:'New Mexico', NY:'New York', NC:'North Carolina', ND:'North Dakota', OH:'Ohio', OK:'Oklahoma', OR:'Oregon', PA:'Pennsylvania', RI:'Rhode Island', SC:'South Carolina', SD:'South Dakota', TN:'Tennessee', TX:'Texas', UT:'Utah', VT:'Vermont', VA:'Virginia', WA:'Washington', WV:'West Virginia', WI:'Wisconsin', WY:'Wyoming', DC:'District of Columbia' };
@@ -262,7 +264,17 @@ async function build() {
     const state = STATES[String(cfg.state || '').toUpperCase()] || cfg.state || '';
     const q = `(${towns.map(t => '"' + t + '"').join(' OR ')}) ${state} (police OR crime OR shooting OR stabbing OR robbery OR burglary OR theft OR arrested OR suspect OR crash OR collision OR fire OR missing OR flood OR evacuation OR killed) when:14d`;
     const xml = await (await get('https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=' + encodeURIComponent(q), 'application/rss+xml')).text();
-    return parseFeed(xml, 'Local news', 'news').slice(0, 40);
+    // only stories naming a street inside the drawn area (or one of the household's own local
+    // words, never just the town): a town-wide story is not about this neighborhood
+    const pl = places(cfg), re = pl && validArea(cfg.area, cfg.lat, cfg.lon) ? streetPattern(pl.streets) : null;
+    const own = (Array.isArray(cfg.localTerms) ? cfg.localTerms : []).map(x => String(x || '').trim()).filter(x => x.length > 2);
+    const ownRe = own.length ? new RegExp('(^|[^\\p{L}])(' + own.map(esc).join('|') + ')($|[^\\p{L}])', 'iu') : null;
+    const out = [];
+    for (const i of parseFeed(xml, 'Local news', 'news').slice(0, 40)) {
+      const t = `${i.title} ${i.detail || ''}`, m = (re && t.match(re)) || (ownRe && t.match(ownRe));
+      if (m) out.push({ ...i, detail: `Names ${(m[2] || m[0]).trim()}, inside your area`, near: true });
+    }
+    return out;
   }).then(x => items.push(...x)).catch(e => errors.push('news: ' + e.message)));
   if (cfg.place && cfg.state && cfg.nixle !== false && /^[A-Za-z]{2}$/.test(cfg.state)) jobs.push(source('nixle', SRC_TTL.nixle, async () => {
     const slug = cfg.place.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -270,7 +282,8 @@ async function build() {
     return parseNixle(html.slice(0, 3e6));
   }).then(x => items.push(...x)).catch(e => errors.push('police and city alerts: ' + e.message)));
   const here = cfg.lat != null;
-  // police posts from neighboring towns the area reaches into, kept only when they name a street inside it
+  // police posts from neighboring towns the area reaches into: all shown; only those naming a street
+  // inside the area can buzz (the rest are quiet, so they reach only phones set to All)
   if (cfg.nearby !== false && cfg.nixle !== false && cfg.state && validArea(cfg.area, cfg.lat, cfg.lon)) jobs.push(source('nearby', SRC_TTL.nixle, async () => {
     const p = places(cfg); if (!p) return [];
     const re = streetPattern(p.streets), out = [];
@@ -279,7 +292,7 @@ async function build() {
       const slug = town.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       let html = ''; try { html = await (await get(`https://local.nixle.com/city/${cfg.state.toLowerCase()}/${slug}/`, 'text/html')).text(); } catch { continue; }
       for (const i of parseNixle(html.slice(0, 3e6))) { const m = `${i.title} ${i.detail || ''}`.match(re);
-        if (m) out.push({ ...i, detail: `${town} · names ${m[0]}, inside your area`, near: true }); }
+        out.push(m ? { ...i, detail: `${town} · names ${m[0]}, inside your area`, near: true } : { ...i, quiet: true }); }
     }
     return out;
   }).then(x => items.push(...x)).catch(e => errors.push('neighboring towns: ' + e.message)));
@@ -356,7 +369,7 @@ function remember(items) {
     have.add(hkey(i));
     const why = alertWhy(i);
     h.push({ kind: i.kind, title: i.title, detail: i.detail || undefined, source: i.source || undefined, link: i.link || undefined,
-      level: i.level || undefined, tag: i.tag || undefined, topic: i.topic || undefined, km: i.km != null ? i.km : undefined, quiet: i.quiet || undefined, time: i.time || now, seen: now, safety: why || undefined });
+      level: i.level || undefined, tag: i.tag || undefined, topic: i.topic || undefined, km: i.km != null ? i.km : undefined, near: i.near || undefined, quiet: i.quiet || undefined, time: i.time || now, seen: now, safety: why || undefined });
     added++;
   }
   if (!added) return 0;
@@ -369,7 +382,7 @@ function markAlerted(i) { const h = readHist(), k = hkey(i), x = h.find(y => hke
 // Same rules as the feed: only very local, and nothing from a source that is now switched off
 // (posts saved while news was on stay in the file, but stop showing once news is off).
 const history = () => { const c = readCfg(), terms = localTerms(c), off = { news: !c.news, alert: c.weather === false, official: c.nixle === false, neighbors: c.neighbors === false };
-  return readHist().filter(i => !off[i.kind] && isLocal(i, terms)); };
+  return readHist().filter(i => !off[i.kind] && !(i.kind === 'news' && !i.near) && isLocal(i, terms)); };   // town-wide news saved earlier stays hidden
 
 // Which local posts are worth a phone alert: crime, suspicious activity and danger, any hour.
 // Pet posts (lost / found / missing animals) never alert, unless an animal attacked someone.

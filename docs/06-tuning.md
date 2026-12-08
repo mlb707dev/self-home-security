@@ -100,7 +100,8 @@ it and add it again.
    you use in your neighborhood app, so both agree on what's "nearby".
 3. **Sources:** keep weather and police/city alerts on; turn on CHP incidents (California), fires
    and earthquakes as you like. Police posts from a neighboring town are added automatically when
-   your area reaches into it, but only those that name a street inside your area.
+   your area reaches into it. They all show in the feed; only those that name a street inside your
+   area buzz Key phones.
 4. **Only very local:** add your neighborhood's name and a few streets or landmarks.
 5. **Neighborhood apps:** add buttons for the apps you use, with their normal web address
    (`https://…`), so the button opens the app's own page rather than its home screen.

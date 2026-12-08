@@ -79,9 +79,10 @@ The home computer fetches everything, so phones never contact these sites.
    - **🔥 Wildfires** (California): CAL FIRE active fires within 40 km; phones buzz within 15 km.
    - **🌐 Earthquakes**: USGS, magnitude 3 or more within 60 km; phones buzz at 4.5 or more within
      40 km.
-   - **📰 Local safety news** for your town and the towns your area reaches into (off unless you
-     switch it on). Only safety stories are kept: crime, crashes, fires, missing people, floods and
-     other danger. Council, election and everyday stories are left out.
+   - **📰 Local safety news** (off unless you switch it on). A story shows only when it names a
+     street inside your drawn area (or one of your **Only very local** words); town-wide stories
+     are left out, so most days there are none. Only safety stories count: crime, crashes, fires,
+     missing people, floods and other danger.
    - **Local feeds**: add any RSS feed (city news, school district, local paper).
 4. Under **Only very local**, add your neighborhood, nearby streets, parks or schools. News and
    police posts show only when they name your town or one of these words, so regional stories
