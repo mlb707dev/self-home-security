@@ -16,7 +16,7 @@ When the subscription lapses you lose nothing that matters, and you gain a syste
 | **Speed** | Smart alerts usually wait for the cloud to analyse the clip | People are flagged from the live picture within seconds |
 | **Every alert** | Opens the app | Opens the exact recording behind it, with a 30-day alert history |
 | **Search** | Scroll and filter | Plain-language search, on the device: *"people last 24 hrs"*, *"cars in driveway today"* |
-| **Neighborhood** | A feed to read | Break-ins, theft, suspicious activity and danger nearby alert at any hour; lost-pet and everyday posts stay quiet |
+| **Neighborhood** | One app's feed at a time | One newest-first feed from weather, police and city alerts, local news and your own feeds, each post tagged by source and linking to the original; break-ins, theft and danger alert at any hour, lost-pet and everyday posts stay quiet |
 | **Related cameras** | Set in the maker's app | Any camera can bring others into the recording, and the timeline groups them as one incident |
 | **History** | Weeks to months, in someone else's cloud | Years on your own drive, plus an encrypted offsite copy |
 | **Privacy** | Clips analysed in the maker's cloud | Detection at home; backups encrypted before they leave |
@@ -27,7 +27,7 @@ Many camera plans charge a yearly fee, often more per camera or per home than pe
 - 📺 **Live view, motion alerts and doorbell alerts**, through [Scrypted](https://github.com/koush/scrypted), an open-source camera hub (similar tools: Home Assistant, Frigate)
 - 🧠 **Smart detection on the device**: person, package, vehicle and animal (OpenVINO on Intel, CoreML on Apple Silicon, or a similar local detector)
 - 🔔 **Alerts with judgment**: people and doorbell presses within seconds, shaped by each camera's zones and sensitivity and by each phone's own preferences, quiet hours and pause. Every alert opens the recording behind it, and a 30-day alert history keeps the record
-- 🏘️ **Neighborhood awareness**: local reports of break-ins, theft, suspicious activity and other danger come through at any hour; lost-pet notices and everyday posts stay in the feed, unannounced
+- 🏘️ **Neighborhood awareness**: one newest-first feed of weather warnings, police and city alerts (Nixle), local news and any feeds you add, refreshed every minute, with each post linking back to its source. Break-ins, theft, suspicious activity and other danger come through at any hour; lost-pet notices and everyday posts stay in the feed, unannounced
 - 🎬 **Motion-triggered recording** with ffmpeg, so there's no paid NVR add-on
 - 💾 **Years of local history** on any USB drive
 - ☁️ **Encrypted offsite backup** of every clip, sent first, to Cloudflare R2 or any similar S3-compatible storage (Backblaze B2, Amazon S3, Wasabi), for a few dollars a year

@@ -56,6 +56,36 @@ Any file you leave out falls back to the generic name and icons in `dashboard/ic
 3. Restart the dashboard: `launchctl kickstart -k gui/$(id -u)/app.homecam.dashboard`.
 4. Phones cache icons: delete the home screen icon and add it again to see the new one.
 
+## Set up "Around you" (your neighborhood feed)
+
+"Around you" is one feed of what's happening nearby, newest first, from every source. Each post
+is tagged with where it came from and opens the original so you can read more or join in there.
+The home computer fetches everything, so phones never contact these sites.
+
+1. In the app, open **Around you** and tap **⚙ Set up** (admins only).
+2. Tap **📍 Use this phone's location**. It is rounded to about 1 km and kept only on the home
+   computer. This fills in your town, which the other sources use.
+3. Choose the sources:
+   - **⚠️ Weather and emergency alerts** from the US National Weather Service.
+   - **🚓 Police and city alerts** posted to [Nixle](https://local.nixle.com) by agencies in your
+     town. Many US police departments post road closures, evacuations and safety notices there.
+   - **📰 Local safety news** for your town.
+   - **Local feeds**: add any RSS feed (city news, school district, local paper).
+4. Under **Neighborhood apps**, add buttons for the apps you already use (for example Nextdoor,
+   Ring Neighbors or Citizen) or your police department's public crime map. Each button opens
+   the installed app, already signed in, or the website if the app isn't there. Their posts stay in
+   those apps, because none of them offers a public feed.
+5. Optional: forward local police or city alert texts from your phone (the steps are on the
+   setup screen).
+
+The feed refreshes every minute while it is open. Weather is checked every minute and the other
+sources about every 5 minutes. Break-ins, theft, suspicious activity and other danger send a phone
+alert at any hour. Everyday posts stay in the feed without a buzz.
+
+To set this up by hand, the same settings live in `~/homecam/around.json` on the home computer
+(`lat`, `lon`, `place`, `state`, the source switches, `feeds` and `links`, where each link has a
+`name`, a `url` and an optional `app` address such as `name://`).
+
 ## Optional: a native app
 
 Most families won't need one: the home screen app already runs full-screen, live view and
