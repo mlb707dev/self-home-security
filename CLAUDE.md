@@ -54,3 +54,4 @@ was not verified and ask the owner to check on their phone after the update land
 - Live view must be obvious when on (badge, red bar) and stops by itself when unattended.
 - Recordings and live view must never look alike.
 - Phone-first: test layouts at 375 px wide.
+- Speed and coverage scorecard: `perf()` in `dashboard/server.js` (`/api/perf`, admin; phones post live start times to `/api/perf/live`); data in `~/homecam/live-times.json` and `~/homecam/perf-history.json`. Watchdog sends camera-down details (`info`) so the alert opens a status card. The service worker posts `{open:url}` to an open page (iPhone web apps cannot be navigated from the worker).

@@ -213,6 +213,54 @@ function missedRecordings() {
     .map(({ name, of, missed }) => ({ name, of, missed }));
 }
 
+// ---- scorecard: how much of the camera maker's motion this computer catches, and how fast ----
+// For each motion the camera maker recorded (its own cloud clip), per camera and per day:
+//  - caught: this computer has its own recording overlapping it
+//  - behind: how many seconds after the maker's clip started this computer started recording
+//  - alert: how many seconds after the maker's clip started the phone alert went out
+//  - live: how long live view took to show a moving picture on a phone (reported by the phone)
+// Finished days are also kept in perf-history.json, so the trend outlives the clip list.
+const PERF_LIVE = path.join(HOME, 'homecam', 'live-times.json'), PERF_HIST = path.join(HOME, 'homecam', 'perf-history.json');
+const readJ = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+function perfLive(j) {
+  const ms = Math.round(+j.ms), camera = String(j.camera || '').slice(0, 60);
+  if (!camera || !(ms > 0 && ms < 120e3)) return;
+  const list = readJ(PERF_LIVE, []);
+  list.push({ at: Date.now(), camera, ms, via: ['alert', 'tap', 'warm'].includes(j.via) ? j.via : 'tap', how: j.how === 'hls' ? 'hls' : 'direct' });
+  fs.writeFileSync(PERF_LIVE, JSON.stringify(list.slice(-2000)), { mode: 0o600 });
+}
+const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const p90 = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * 0.9))]; };
+const dayOf = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function perf(days) {
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0); const since = d0.getTime() - (days - 1) * 864e5;
+  const clips = labeler ? Object.values(labeler.clips()).filter(r => r.start >= since && !r.live && !/on_demand/.test(r.kind || '')) : [];
+  const B = {}, cell = (cam, day) => { const c = (B[cam] = B[cam] || {}); return c[day] = c[day] || { ring: 0, caught: 0, behind: [], alert: [], live: [] }; };
+  const own = clips.filter(r => r.own), maker = clips.filter(r => !r.own);
+  for (const r of maker) {
+    const c = cell(r.camera, dayOf(r.start)); c.ring++;
+    const o = own.filter(x => x.camera === r.camera && x.start < r.start + (r.dur || 0) + 5e3 && x.start + (x.dur || 0) > r.start - 5e3).sort((a, b) => a.start - b.start)[0];
+    if (o) { c.caught++; const lag = (o.start - r.start) / 1e3; if (lag > -60 && lag < 300) c.behind.push(Math.max(0, lag)); }
+  }
+  for (const a of ALERTS) {
+    if (!a.camera || a.at < since || !['doorbell', 'person', 'animal', 'vehicle', 'motion'].includes(a.kind)) continue;
+    let best = null; for (const r of maker) if (r.camera === a.camera && r.start <= a.at + 30e3 && r.start >= a.at - 5 * 60e3 && (!best || Math.abs(a.at - r.start) < Math.abs(a.at - best.start))) best = r;
+    if (best) cell(a.camera, dayOf(best.start)).alert.push(Math.max(0, (a.at - best.start) / 1e3));
+  }
+  for (const l of readJ(PERF_LIVE, [])) if (l.at >= since) cell(l.camera, dayOf(l.at)).live.push(l.ms / 1e3);
+  const sum = cells => { const all = k => cells.flatMap(c => c[k]); const ring = cells.reduce((n, c) => n + c.ring, 0), caught = cells.reduce((n, c) => n + c.caught, 0);
+    return { ring, caught, pct: ring ? Math.round(caught / ring * 100) : null, behind: median(all('behind')), alert: median(all('alert')), alert90: p90(all('alert')), live: median(all('live')), live90: p90(all('live')), lives: all('live').length, alerts: all('alert').length }; };
+  const cams = Object.keys(B).filter(n => { try { return camsettings.get(n).record !== false; } catch { return true; } }).sort();
+  const dayList = Array.from({ length: days }, (_, i) => dayOf(since + i * 864e5 + 36e5));
+  const out = { days: dayList, cameras: cams.map(n => ({ name: n, total: sum(Object.values(B[n])), byDay: dayList.map(d => B[n][d] ? sum([B[n][d]]) : null) })),
+    all: sum(cams.flatMap(n => Object.values(B[n]))), allByDay: dayList.map(d => { const cs = cams.map(n => B[n][d]).filter(Boolean); return cs.length ? sum(cs) : null; }) };
+  // keep finished days for the long-term trend
+  try { const h = readJ(PERF_HIST, {}); let ch = false; const today = dayOf(Date.now());
+    dayList.forEach((d, i) => { if (d !== today && out.allByDay[i] && JSON.stringify(h[d]) !== JSON.stringify(out.allByDay[i])) { h[d] = out.allByDay[i]; ch = true; } });
+    if (ch) fs.writeFileSync(PERF_HIST, JSON.stringify(h), { mode: 0o600 }); out.history = h; } catch {}
+  return out;
+}
+
 // Merge the live alert log with labelled camera clips: alerts get labels and a thumbnail,
 // and clips with no alert (snoozed camera, missed push, linked recording) still appear.
 function merged() {
@@ -394,10 +442,15 @@ http.createServer(async (req, res) => {
     return body(req, 4000, async j => {
       if (!j || !j.title) return json(res, 400, { error: 'title needed' });
       const camera = j.camera ? String(j.camera).slice(0, 60) : null;
-      const n = newAlert('system', { title: String(j.title).slice(0, 120), body: String(j.body || '').slice(0, 300), tag: 'system' + (camera ? '-' + camera : ''), urgency: j.urgent ? 'high' : 'normal' }, camera);
+      // what happened, for the card the alert opens: since when, why, battery, last recording
+      const i = j.info && typeof j.info === 'object' ? j.info : null;
+      const info = i ? { state: ['down', 'up', 'low', 'charged'].includes(i.state) ? i.state : undefined, since: +i.since || undefined, cause: String(i.cause || '').slice(0, 40) || undefined,
+        battery: Number.isFinite(+i.battery) && i.battery !== null ? +i.battery : undefined, last: +i.last || undefined, downFor: +i.downFor || undefined } : undefined;
+      const n = newAlert('system', { title: String(j.title).slice(0, 120), body: String(j.body || '').slice(0, 300), tag: 'system' + (camera ? '-' + camera : ''), urgency: j.urgent ? 'high' : 'normal' }, camera, { info });
+      logAlert(n.a);
       try {
         const r = await push.send('system', n.msg, pushContact(), undefined, camera);
-        if (r.sent) logAlert({ ...n.a, sent: r.sent });
+        settleAlert(n.a, r.sent);
         json(res, 200, { sent: r.sent });
       } catch (e) { json(res, 500, { error: String(e.message || e).slice(0, 120) }); }
     });
@@ -412,6 +465,8 @@ http.createServer(async (req, res) => {
       if (url.searchParams.get('probe') === '1') await Promise.race([Promise.all(devs.filter(d => d.battery == null).map(d => live.snapshot(d.id).catch(() => null))), new Promise(r => setTimeout(r, 5000))]);
       cameras = (url.searchParams.get('probe') === '1' ? await live.devices() : devs).map(d => ({ name: d.name, online: d.online, battery: d.battery, failingSince: d.failingSince }));
     } catch {}
+    { const lastBy = {}; for (const e of merged().events) if (!lastBy[e.camera] || e.start > lastBy[e.camera]) lastBy[e.camera] = e.start;
+      for (const c of cameras) c.last = lastBy[c.name] || null; }
     let diskFreeGB = null; try { const s = fs.statfsSync(HOME); diskFreeGB = +(s.bavail * s.bsize / 1e9).toFixed(1); } catch {}
     const evs = merged().events;
     return json(res, 200, { ok: true, contact: pushContact() || null, cameras, drive: archive.status(), cloud: cloud.status(),
@@ -566,6 +621,14 @@ http.createServer(async (req, res) => {
     });
   }
   if (url.pathname === '/api/labeler') return json(res, 200, labeler ? { ...labeler.status(), archive: archive.status(), recorder: recorder.status() } : { off: true, archive: archive.status() });
+  // Speed and coverage: phones report how long live view took to start; admins see the scorecard.
+  if (url.pathname === '/api/perf/live' && req.method === 'POST') {
+    return body(req, 1000, j => { try { perfLive(j); } catch {} json(res, 200, { ok: true }); });
+  }
+  if (url.pathname === '/api/perf') {
+    if (!admin) return json(res, 403, { error: 'admins only' });
+    return json(res, 200, perf(Math.min(30, Math.max(1, +(url.searchParams.get('days') || 7)))));
+  }
   if (url.pathname === '/api/alerts') {
     const { events } = merged(), one = url.searchParams.get('id');
     const list = (one ? ALERTS.filter(a => a.id === one) : ALERTS).map(a => {
@@ -790,9 +853,14 @@ function logAlert(a) {
   ALERTS.unshift(a); ALERTS = ALERTS.filter(x => Date.now() - x.at < 30 * 864e5).slice(0, 300);
   fs.writeFile(ALERTS_FILE, JSON.stringify(ALERTS), { mode: 0o600 }, () => {});
 }
+// Kept only if at least one phone got it.
+function settleAlert(a, sent) {
+  if (sent) a.sent = sent; else ALERTS = ALERTS.filter(x => x !== a);
+  fs.writeFile(ALERTS_FILE, JSON.stringify(ALERTS), { mode: 0o600 }, () => {});
+}
 function newAlert(kind, msg, camera, extra) {
   const a = { id: crypto.randomBytes(5).toString('hex'), at: Date.now(), kind, title: msg.title, body: msg.body, camera: camera || null,
-    clip: (extra && extra.clip) || null, link: (extra && extra.link) || null, url: msg.url || '/' };
+    clip: (extra && extra.clip) || null, link: (extra && extra.link) || null, url: msg.url || '/', info: (extra && extra.info) || undefined };
   return { a, msg: { ...msg, url: '/#/alert/' + a.id } };
 }
 // The clip an alert was about: its own, or this camera's clip nearest the alert time.
@@ -810,8 +878,9 @@ function notify(kind, msg, coolKey, coolMs, camera, extra) {
   if (Date.now() - (NOTE.cool.get(coolKey) || 0) < coolMs) return;
   NOTE.cool.set(coolKey, Date.now());
   const n = newAlert(kind, msg, camera, extra);
+  logAlert(n.a);   // in Alert history before any phone can be tapped, so the tap always finds it
   push.send(kind, n.msg, pushContact(), undefined, camera)
-    .then(r => { if (r.sent) logAlert({ ...n.a, sent: r.sent }); if (r.sent || r.errors.length || r.gone) console.log(new Date().toISOString(), 'push', kind, `${r.sent} sent`, r.gone ? r.gone + ' gone' : '', r.errors[0] || ''); })
+    .then(r => { settleAlert(n.a, r.sent); if (r.sent || r.errors.length || r.gone) console.log(new Date().toISOString(), 'push', kind, `${r.sent} sent`, r.gone ? r.gone + ' gone' : '', r.errors[0] || ''); })
     .catch(e => console.log(new Date().toISOString(), 'push failed', String(e.message || e).slice(0, 120)));
 }
 // Start waking a camera before the viewer arrives (see livestream.js). Battery cameras that

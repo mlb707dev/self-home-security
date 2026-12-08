@@ -16,7 +16,9 @@ self.addEventListener('notificationclick', e => {
   e.notification.close();
   const url = new URL((e.notification.data && e.notification.data.url) || '/', self.location.origin).href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    for (const c of list) if (c.url.startsWith(self.location.origin)) { return c.focus().then(w => (w || c).navigate ? (w || c).navigate(url) : null).catch(() => self.clients.openWindow(url)); }
+    // The app is already open (often in the background): tell it what to open, then bring it
+    // forward. iPhone web apps can't be navigated from here, so the page does it itself.
+    for (const c of list) if (c.url.startsWith(self.location.origin)) { c.postMessage({ open: url }); return c.focus().catch(() => self.clients.openWindow(url)); }
     return self.clients.openWindow(url);
   }));
 });

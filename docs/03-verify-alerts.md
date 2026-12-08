@@ -23,3 +23,31 @@ The example is illustrative, but the format is real. A motion event appears as `
 3. Over a full day, compare the log with your camera app's event history. Fix any event that's missing from the log before you rely on the system.
 
 Offline cameras and cameras with low batteries report nothing; that's expected.
+
+## Keep checking it: Speed and coverage
+
+The app keeps this comparison going for you. Admins open ☰ → **Speed and coverage** to see,
+per camera, for today, the last 7 days or the last 30:
+
+| Column | What it means | Aim for |
+|---|---|---|
+| **Caught** | Of the motion clips your camera maker recorded, how many this computer also recorded | 95% or more |
+| **Behind** | Typical seconds after the maker's clip started that recording here began | A few seconds |
+| **Alert** | Typical seconds from the start of the motion to the phone alert | Under 15 seconds for people and the doorbell |
+| **Live** | Typical seconds from opening live view to a moving picture on a phone | Under 3 seconds |
+
+Finished days are kept in `~/homecam/perf-history.json`, so you can see whether a change made
+things better. A camera well under 95% usually has its motion alerts off, snoozed or scheduled
+off in the maker's app. The app also sends a "missed recordings" alert when that happens.
+
+## What a tapped alert opens
+
+- **Doorbell, person, vehicle, animal or motion** (within the hour): that camera, live, with a
+  card above its history holding that alert's recording. Later, the recording plays instead.
+- **Camera down, back up or low battery**: that camera's page, with a card saying since when,
+  why (battery flat, unreachable, not answering), its battery, its last recording, and how it is
+  right now. A camera counts as down after 5 minutes unreachable.
+- **Neighborhood**: the Around you feed.
+
+This works whether the app was closed or already open in the background.
+

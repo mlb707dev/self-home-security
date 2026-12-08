@@ -178,6 +178,7 @@
   .arow.alert { border-color:rgba(245,165,36,.45); background:rgba(245,165,36,.07); }
   .arow.text { border-color:rgba(239,68,68,.45); background:rgba(239,68,68,.07); }
   .atag { display:inline-block; font-size:10px; font-weight:800; letter-spacing:.03em; text-transform:uppercase; border-radius:5px; padding:2px 6px; margin:0 6px 3px 0; background:#222733; color:#cfd6e4; }
+  table.perf { width:100%; border-collapse:collapse; font-size:13px; } table.perf th { text-align:left; color:var(--mid); font-weight:600; font-size:11px; text-transform:uppercase; padding:6px 6px; } table.perf td { padding:8px 6px; border-top:1px solid var(--line); white-space:nowrap; } table.perf small { color:var(--mid); } table.perf tr.tot td { font-weight:700; }
   .atag.official { background:#16224a; color:#b4c6ff; } .arow.official { border-color:rgba(99,132,255,.4); }
   .arow .open { display:block; margin-top:4px; color:#8fb4ff; font-weight:600; }
   .atag.alert { background:#3b2a07; color:#ffd58a; } .atag.text { background:#4a1717; color:#ffb4b4; } .atag.news { background:#0f2f4a; color:#9fd2ff; } .atag.feed { background:#173a26; color:#9ff0c0; }
@@ -708,7 +709,7 @@ function fsButton(v) {
 
 function render() {
   paintSirenSlot();
-  try { if (S.view === 'people' && isAdmin()) return renderPeople(); if (S.view === 'around') return renderAround(); if (S.view === 'notify') return renderNotify(); if (S.view === 'alerts') return renderAlerts(); if (S.view === 'backups' && isAdmin()) return renderBackups(); if (S.view === 'camsets' && isAdmin()) return renderCamSets(); if (S.view === 'camset' && isAdmin()) return renderCamSet(); if (editing()) return renderCustomize(); const r = route(); r ? renderCam(r) : renderHome(); }
+  try { if (S.view === 'people' && isAdmin()) return renderPeople(); if (S.view === 'around') return renderAround(); if (S.view === 'notify') return renderNotify(); if (S.view === 'alerts') return renderAlerts(); if (S.view === 'backups' && isAdmin()) return renderBackups(); if (S.view === 'perf' && isAdmin()) return renderPerf(); if (S.view === 'camsets' && isAdmin()) return renderCamSets(); if (S.view === 'camset' && isAdmin()) return renderCamSet(); if (editing()) return renderCustomize(); const r = route(); r ? renderCam(r) : renderHome(); }
   catch (e) {
     reportError('render: ' + (e.stack || e.message) + ' hash=' + location.hash);
     $('app').innerHTML = `<a class="back" id="back">‹ Back</a><div class="warn">Something went wrong showing this screen. It has been reported. (${esc(e.message)})</div>`;
@@ -730,6 +731,7 @@ function openMenu(dragging) {
     ${item('alerts', '🕘', 'Alert history', 'Every alert, with what it was about')}
     ${admin ? `<div class="msec">Settings</div>
     ${item('camsets', '🎛️', 'Camera settings', 'Zones, sensitivity, what shows up')}
+    ${item('perf', '📈', 'Speed and coverage', 'Motion caught vs the camera app, alert and live times')}
     ${item('backups', '💾', 'Recordings and backups', 'Recorder, archive drive, cloud')}
     ${item('people', '👥', 'People', 'Who can open this app')}
     ${item('customize', '⚙️', 'Customize', 'Camera order, tile size, activity')}` : ''}
@@ -764,6 +766,7 @@ function openMenu(dragging) {
     else if (w === 'notify') openNotify();
     else if (w === 'alerts') openAlerts();
     else if (w === 'backups') openBackups();
+    else if (w === 'perf') openPerf();
     else if (w === 'home') { S.edit = false; S.view = null; if (location.hash) go(null); else render(); }
     else if (w === 'camsets') { S.edit = false; S.view = 'camsets'; window.scrollTo(0, 0); loadCamSettings().then(render); }
     else if (w === 'people') openPeople();
@@ -848,7 +851,9 @@ function renderAround() {
   // A social-style feed: newest first from every source, each tagged with where it came from and
   // linking to the original post to read more or join in there.
   const icon = { alert:'⚠️', news:'📰', feed:'📣', text:'💬', official:'🚓' };
-  const tag = i => ({ alert:'Weather service', text:'Text alert', official:'Police & city · Nixle' })[i.kind] || (i.kind === 'news' ? 'News' : 'Feed');
+  // the platform it came through (Nixle, Google News, a text…) next to who posted it
+  const viaText = i => { const t = `${i.title} ${i.detail || ''} ${i.source || ''}`; return /nextdoor/i.test(t) ? 'Nextdoor' : /\bring\b|neighbors/i.test(t) ? 'Neighborhood app' : /nixle|888777/i.test(t) ? 'Nixle' : /citizen/i.test(t) ? 'Citizen' : 'Text'; };
+  const tag = i => ({ alert:'National Weather Service', official:'Nixle', news:'Google News' })[i.kind] || (i.kind === 'text' ? viaText(i) + ' · forwarded text' : 'Feed');
   const site = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
   const row = i => { const inner = `<span class="i">${icon[i.kind] || '📰'}</span><div style="min-width:0"><span class="atag ${i.kind}">${esc(tag(i))}</span><b>${esc(i.title)}</b><span>${esc(i.source || '')}${i.time ? ' · ' + ago(i.time) : ''}${i.until ? ' · until ' + dayLabel(i.until) + ' ' + fmtTime(i.until) : ''}</span>${i.detail ? `<span style="display:block">${esc(i.detail)}</span>` : ''}${i.alerted ? '<span class="atag alert" style="display:table;margin-top:6px">🔔 Alerted phones</span>' : i.safety ? `<span class="atag text" style="display:table;margin-top:6px">🚨 ${esc(i.safety)}</span>` : ''}${i.link ? `<span class="open">${i.kind === 'news' ? 'Read the full story' : 'Open on ' + esc(site(i.link))} ↗</span>` : ''}</div>`;
     return i.link ? `<a class="arow ${i.kind}" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<div class="arow ${i.kind}">${inner}</div>`; };
@@ -1044,6 +1049,28 @@ function renderNotify() {
   });
   const t = $('ptest'); if (t) t.onclick = async () => { t.disabled = true; try { await pushPost('test', { endpoint:P.sub.endpoint }); msg('Sent. It should appear in a few seconds.'); } catch (e) { msg('Test failed: ' + e.message); } t.disabled = false; };
   const off = $('poff'); if (off) off.onclick = async () => { try { await pushPost('unsubscribe', { endpoint:P.sub.endpoint }); await P.sub.unsubscribe(); } catch {} S.push = await pushState(); S.nMsg = 'Notifications are off on this phone.'; render(); };
+}
+
+// ---- speed and coverage scorecard (admins) ----
+// Per camera: how many of the camera maker's motion clips this computer also recorded, how far
+// behind it started, how soon phones were alerted, and how long live view took to start.
+async function openPerf() { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'perf'; S.perf = null; window.scrollTo(0, 0); render(); await loadPerf(); }
+async function loadPerf() { try { S.perf = await (await fetch('/api/perf?days=' + (S.perfDays || 7), { cache:'no-store' })).json(); } catch { S.perf = { error:true }; } if (S.view === 'perf') render(); }
+function renderPerf() {
+  const P = S.perf, sec = v => v == null ? '–' : v < 10 ? v.toFixed(1) + ' s' : Math.round(v) + ' s';
+  const pct = t => t.pct == null ? '–' : `<b style="color:${t.pct >= 95 ? '#7ee2a8' : t.pct >= 80 ? '#ffd58a' : '#ffb4b4'}">${t.pct}%</b> <small>${t.caught}/${t.ring}</small>`;
+  const row = (name, t) => `<tr><td>${esc(name)}</td><td>${pct(t)}</td><td>${sec(t.behind)}</td><td>${sec(t.alert)}${t.alerts ? ` <small>×${t.alerts}</small>` : ''}</td><td>${sec(t.live)}${t.lives ? ` <small>×${t.lives}</small>` : ''}</td></tr>`;
+  const hist = P && P.history ? Object.keys(P.history).sort().slice(-30) : [];
+  $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec"><span>Speed and coverage</span><span class="seg">${[1, 7, 30].map(d => `<button data-pd="${d}" class="${(S.perfDays || 7) === d ? 'on' : ''}">${d === 1 ? 'Today' : d + ' days'}</button>`).join('')}</span></h2>
+    ${!P ? '<div class="empty">Loading…</div>' : P.error ? '<div class="empty">Could not load.</div>' : `
+    <div style="overflow-x:auto"><table class="perf"><thead><tr><th>Camera</th><th>Caught</th><th>Behind</th><th>Alert</th><th>Live</th></tr></thead><tbody>
+      ${P.cameras.map(c => row(c.name, c.total)).join('')}
+      ${row('All cameras', P.all).replace('<tr>', '<tr class="tot">')}</tbody></table></div>
+    <div class="note"><b>Caught</b>: of the motion clips the camera maker recorded, how many this computer also recorded. <b>Behind</b>: typical seconds after the maker's clip started that recording here began. <b>Alert</b>: typical seconds from the start of the motion to the phone alert (×: how many). <b>Live</b>: typical seconds from opening live view to a moving picture on a phone. All are medians, so one slow moment doesn't hide the usual.</div>
+    ${hist.length ? `<h2 class="sec">Day by day, all cameras</h2><div style="overflow-x:auto"><table class="perf"><thead><tr><th>Day</th><th>Caught</th><th>Behind</th><th>Alert</th><th>Live</th></tr></thead><tbody>
+      ${hist.reverse().map(d => row(dayLabel(new Date(d + 'T12:00').getTime()), P.history[d])).join('')}</tbody></table></div>` : ''}`}`;
+  $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
+  document.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => { S.perfDays = +b.dataset.pd; S.perf = null; render(); loadPerf(); });
 }
 
 // ---- recordings and backups (admins) ----
@@ -1511,8 +1538,11 @@ async function startLive(id) {
     <div class="livebadge" id="livebadge" hidden>● LIVE NOW</div>
     <div class="stamp" id="livemsg">Connecting…</div>`;
   v0Badge();
-  const v = $('livevid'), msg = $('livemsg'), t0 = Date.now();
+  const v = $('livevid'), msg = $('livemsg'), t0 = Date.now(), via = S.liveVia || 'tap'; S.liveVia = null;
   v.addEventListener('playing', () => { if (msg) msg.hidden = true; }, { once:true });
+  // how long it took to see a moving picture, for the speed scorecard
+  v.addEventListener('playing', () => { const d = (S.devices || []).find(x => x.id === id);
+    if (d) fetch('/api/perf/live', { method:'POST', headers:{ 'content-type':'application/json' }, keepalive:true, body:JSON.stringify({ camera:d.name, ms:Date.now() - t0, via, how:/m3u8/.test(v.src) ? 'hls' : 'direct' }) }).catch(() => {}); }, { once:true });
   const sb = $('livesound'); if (sb) { sb.hidden = false; videoControls(v, sb, null); }
   const fb = $('livefull'); if (fb) { fb.hidden = false; fb.onclick = () => fullScreen(v); }
   fsButton(v);
@@ -1674,7 +1704,16 @@ async function load() {
   } catch { $('dot').className = 'dot off'; $('st').textContent = 'Offline'; }
 }
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // A tapped notification while the app is open: open what it was about.
+  navigator.serviceWorker.addEventListener('message', e => {
+    const u = e.data && e.data.open; if (!u) return;
+    let h = ''; try { h = new URL(u, location.origin).hash; } catch {}
+    if (!h) return goHome();
+    if (location.hash === h) hashView(); else location.hash = h;
+  });
+}
 // ---- Alert history: every alert that reached a phone; each one opens what it was about ----
 const ALERT_ICON = { doorbell:'🔔', person:'👤', vehicle:'🚗', animal:'🐾', motion:'🏃', around:'🏘️', test:'✅' };
 async function loadAlerts(id) {
@@ -1700,7 +1739,8 @@ function focusEvent() {
 function paintAlertCard() {
   const el = $('alertcard'); if (!el) return;
   const f = S.focus;
-  if (!f || f.camera !== route() || Date.now() - f.at > 60 * 60e3) { el.innerHTML = ''; return; }
+  if (!f || f.camera !== route() || Date.now() - f.at > (f.kind === 'system' ? 24 * 36e5 : 60 * 60e3)) { el.innerHTML = ''; return; }
+  if (f.kind === 'system') return paintStatusCard(el, f);
   const e = focusEvent(), done = e && e.end && e.end > e.start;
   const key = f.at + '|' + (e ? e.clip + (done ? 'd' : '') : '');
   if (el.dataset.key === key) return;
@@ -1710,6 +1750,28 @@ function paintAlertCard() {
       : '<div class="m">⏺ Still recording. It can be played here as soon as it ends.</div>'}
     <div class="m"><a href="#" id="achist">Full history of this camera ↓</a> · <a href="#" id="acx">Dismiss</a></div></div>`;
   if (done) $('acplay').onclick = () => { const p = partnersOf(e); openClip(e, p.length ? [e, ...p] : null); };
+  $('achist').onclick = ev => { ev.preventDefault(); $('camhist').scrollIntoView({ behavior: 'smooth' }); };
+  $('acx').onclick = ev => { ev.preventDefault(); S.focus = null; el.innerHTML = ''; el.dataset.key = ''; };
+}
+// What happened to a camera: down since when and why, its battery and last recording, and how
+// it is right now (refreshed with the camera list).
+function paintStatusCard(el, f) {
+  const I = f.info || {}, d = (S.devices || []).find(x => x.name === f.camera);
+  const now = !d ? '' : d.online === false ? '🔴 Still offline right now.' : d.battery === 0 ? '🔴 Battery still flat right now.' : '🟢 Answering right now.' + (d.battery != null ? ` Battery ${d.battery}%.` : '');
+  const when = t => `${fmtTime(t)}${new Date(t).toDateString() !== new Date().toDateString() ? ' ' + dayLabel(t) : ''}`;
+  const lines = [
+    I.state === 'down' && I.since ? `Down since <b>${when(I.since)}</b> (${esc(ago(I.since).replace(/ ago$/, ''))})` : '',
+    I.state === 'up' && I.downFor ? `Back at <b>${when(f.at)}</b> after about ${Math.max(1, Math.round(I.downFor / 60e3 + 5))} min down` : '',
+    I.cause ? `Why: ${esc({ battery:'battery flat', offline:'unreachable (power or Wi-Fi)', 'not answering':'not answering (power or Wi-Fi)' }[I.cause] || I.cause)}` : '',
+    I.battery != null && I.cause !== 'battery' ? `Battery: ${I.battery}%` : '',
+    I.last ? `Last recording: ${when(I.last)}` : '',
+  ].filter(Boolean);
+  const key = f.at + '|' + now; if (el.dataset.key === key) return; el.dataset.key = key;
+  el.innerHTML = `<div class="acard"><div class="t">${esc(f.title)} · ${fmtTime(f.at)}</div>
+    ${lines.map(l => `<div class="m">${l}</div>`).join('')}
+    ${f.body ? `<div class="m">${esc(f.body)}</div>` : ''}
+    ${now ? `<div class="m"><b>${now}</b></div>` : ''}
+    <div class="m"><a href="#" id="achist">Full history of this camera ↓</a> · <a href="#" id="acx">Dismiss</a></div></div>`;
   $('achist').onclick = ev => { ev.preventDefault(); $('camhist').scrollIntoView({ behavior: 'smooth' }); };
   $('acx').onclick = ev => { ev.preventDefault(); S.focus = null; el.innerHTML = ''; el.dataset.key = ''; };
 }
@@ -1723,10 +1785,19 @@ function openLive(name) {
 }
 async function showAlert(a) {
   if (!a) return openAlerts();
-  if (a.camera && ALERT_ICON[a.kind] && a.kind !== 'around' && a.kind !== 'test' && Date.now() - a.at < 3 * 60e3) {
-    S.focus = { camera: a.camera, at: a.at, title: a.title || '' };
+  closeMenu(true); document.querySelectorAll('.sheetbg').forEach(x => x.remove());
+  if (a.camera && ALERT_ICON[a.kind] && a.kind !== 'around' && a.kind !== 'test' && Date.now() - a.at < 60 * 60e3) {
+    S.focus = { camera: a.camera, at: a.at, title: a.title || '', kind: a.kind };
     if (!(S.devices || []).length) await load();
+    S.liveVia = 'alert';
     return openLive(a.camera);
+  }
+  if (a.camera && a.kind === 'system') {   // camera down, back up, battery: what happened, on its page
+    S.focus = { camera: a.camera, at: a.at, title: a.title || '', body: a.body || '', kind: 'system', info: a.info || {} };
+    if (!(S.devices || []).length) await load();
+    S.view = null; S.edit = false; window.scrollTo(0, 0);
+    if (route() === a.camera) render(); else go(a.camera);
+    return;
   }
   if (a.clip) {
     if (!S.events || !(S.events.events || []).some(e => e.clip === a.clip)) await load();

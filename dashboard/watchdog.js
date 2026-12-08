@@ -49,10 +49,10 @@ function viaApp(payload) {
     r.on('timeout', () => r.destroy()); r.on('error', () => resolve(null)); r.end(data);
   });
 }
-async function notify(title, body, urgent, camera) {
+async function notify(title, body, urgent, camera, info) {
   const hour = new Date().getHours();
   if (!urgent && (hour < 8 || hour >= 21)) return false;   // routine news waits for the daytime
-  const r = await viaApp({ title, body, urgent, camera });
+  const r = await viaApp({ title, body, urgent, camera, info });
   if (r) { log(`notified "${title}" (${r.sent} sent)`); return true; }
   try {
     const push = require(path.join(DIR, 'dashboard', 'push.js'));
@@ -62,11 +62,12 @@ async function notify(title, body, urgent, camera) {
   } catch (e) { log('notify failed ' + e.message); return false; }
 }
 // A problem is reported once when it starts and once when it clears.
-async function problem(key, on, title, body, urgent, okTitle, okBody) {
+// info / okInfo: details for the card the alert opens (since when, why, battery, last recording).
+async function problem(key, on, title, body, urgent, okTitle, okBody, info, okInfo) {
   const camera = key.includes('|') ? key.split('|')[1] : null;
   const was = st.open[key];
-  if (on && !was) { if (await notify(title, body, urgent, camera)) st.open[key] = Date.now(); }
-  else if (!on && was) { delete st.open[key]; await notify(okTitle || '✅ Back to normal', okBody || title.replace(/^\S+\s/, '') + ' is resolved.', urgent, camera); }
+  if (on && !was) { if (await notify(title, body, urgent, camera, info)) st.open[key] = Date.now(); }
+  else if (!on && was) { delete st.open[key]; await notify(okTitle || '✅ Back to normal', okBody || title.replace(/^\S+\s/, '') + ' is resolved.', urgent, camera, typeof okInfo === 'function' ? okInfo(was) : okInfo); }
 }
 
 (async () => {
@@ -93,13 +94,23 @@ async function problem(key, on, title, body, urgent, okTitle, okBody) {
     for (const d of h.cameras || []) {
       st.offSince = st.offSince || {};
       if (d.online === false) st.offSince[d.name] = st.offSince[d.name] || now; else delete st.offSince[d.name];
-      // Down: offline for 10 minutes, a dead battery (the camera service can still call a flat
-      // camera "online"), or a wired camera that has not answered for 15 minutes.
-      const why = d.online === false && now - st.offSince[d.name] > 10 * 60e3 ? 'It has been unreachable for 10 minutes. Check its power and Wi-Fi.'
-        : d.battery != null && d.battery <= 1 ? 'Its battery is flat, so it is not recording. Charge it or swap the battery.'
-        : d.battery == null && d.failingSince && now - d.failingSince > 15 * 60e3 ? 'It has not answered for 15 minutes. Check its power and Wi-Fi.' : null;
-      await problem('off|' + d.name, !!why, `📷 ${d.name} is down`, why, true, `📷 ${d.name} is back up`, 'It is answering again and recording as usual.');
-      if (d.battery != null) await problem('batt|' + d.name, d.battery <= 20, `🔋 ${d.name} battery at ${d.battery}%`, d.battery <= 5 ? 'It will stop recording soon. Charge it today.' : 'Charge it in the next few days.', false, '🔋 Charged');
+      // Down: offline for 5 minutes, a dead battery (the camera service can still call a flat
+      // camera "online"), or a wired camera that has not answered for 10 minutes. The alert says
+      // since when, why, and when it last recorded, and opens a card on that camera's page.
+      const at = t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      const flat = d.battery != null && d.battery <= 1;
+      const cause = flat ? 'battery' : d.online === false && now - st.offSince[d.name] > 5 * 60e3 ? 'offline'
+        : d.battery == null && d.failingSince && now - d.failingSince > 10 * 60e3 ? 'not answering' : null;
+      const since = cause === 'offline' ? st.offSince[d.name] : cause === 'not answering' ? d.failingSince : now;
+      const lastRec = d.last ? ` Last recording ${at(d.last)}.` : '';
+      const why = cause === 'battery' ? `Battery is flat (${d.battery}%), so it is not recording. Charge it or swap the battery.${lastRec}`
+        : cause === 'offline' ? `Unreachable since ${at(since)}: usually lost power or Wi-Fi.${lastRec}`
+        : cause === 'not answering' ? `Not answering since ${at(since)}. Check its power and Wi-Fi.${lastRec}` : null;
+      await problem('off|' + d.name, !!why, `📷 ${d.name} is down`, why, true, `📷 ${d.name} is back up`, 'It is answering again and recording as usual.',
+        { state: 'down', since, cause, battery: d.battery, last: d.last },
+        was => ({ state: 'up', since: now, downFor: now - was, battery: d.battery, last: d.last }));
+      if (d.battery != null) await problem('batt|' + d.name, d.battery <= 20, `🔋 ${d.name} battery at ${d.battery}%`, d.battery <= 5 ? 'It will stop recording soon. Charge it today.' : 'Charge it in the next few days.', false, `🔋 ${d.name} charged`, `Battery at ${d.battery}%.`,
+        { state: 'low', battery: d.battery, last: d.last }, { state: 'charged', battery: d.battery });
     }
     // Motion the camera recorded that this computer has no copy of: usually the camera's motion
     // alerts are off, snoozed or scheduled off in the maker's app, so the recorder never hears.
