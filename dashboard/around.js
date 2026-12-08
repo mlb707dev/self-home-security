@@ -59,10 +59,12 @@ const TOPICS = [
   ['Crime', null],   // the safety words (see SAFETY), pets aside
   ['Flood & weather', /\b(flood\w*|king tides?|sandbag\w*|storms?|high winds?|heat wave|extreme heat|freeze|tornado|power outages?|outages?|atmospheric river|weather)\b/i],
 ];
-// Neighborhood posts (police and city, CHP, news, Nextdoor / Ring) show only when they are about
-// crime or suspicious activity: no lost pets, collisions or everyday posts. Severe weather, wildfire
-// and quake warnings, texts and the household's own feeds stay.
-const crimeOnly = i => !(['official', 'news', 'neighbors'].includes(i.kind) && i.tag !== 'Fire' && i.tag !== 'Quake') || topicOf(i) === 'Crime';
+// News and Nextdoor / Ring posts show only when they are about crime or suspicious activity (no
+// lost pets or everyday posts). Police, city and CHP posts all stay (missing people, collisions…)
+// except pet and everyday ones. Severe weather, wildfire and quake warnings, texts and the
+// household's own feeds stay.
+const crimeOnly = i => ['news', 'neighbors'].includes(i.kind) ? topicOf(i) === 'Crime'
+  : i.kind === 'official' && i.tag !== 'Fire' && i.tag !== 'Quake' ? !['Pets', 'Community'].includes(topicOf(i)) : true;
 function topicOf(i) {
   if (i.kind === 'alert') return 'Flood & weather';
   const t = `${i.title || ''} ${i.detail || ''}`;

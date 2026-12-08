@@ -159,10 +159,11 @@ shows in the feed and in Alert history.
 Notifications, choose 1 hour, until 7 AM, 1 day or 1 week. Only neighborhood alerts pause on that
 phone. Doorbell, people and motion alerts keep coming.
 
-**Crime only.** Posts from police, CHP, news, Nextdoor and Ring Neighbors show only when they are
-about crime or suspicious activity: break-ins, mail and package theft, someone checking car doors
-or looking into cars, prowlers, vandalism, hit-and-runs, arrests. Lost pets, collisions, missing
-people and everyday posts are left out. Severe weather, nearby wildfire and strong quake warnings
+**Crime only from neighbors and news.** Nextdoor, Ring Neighbors and news posts show only when
+they are about crime or suspicious activity: break-ins, mail and package theft, someone checking
+car doors or looking into cars, prowlers, vandalism, hit-and-runs, arrests. Lost pets and everyday
+posts are left out. Police, city and CHP posts all show (missing people and collisions too),
+except pet and everyday ones. Severe weather, nearby wildfire and strong quake warnings
 still show.
 
 **Latest** shows the past week from every source (severe weather while the warning is active).

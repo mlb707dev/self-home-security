@@ -116,5 +116,6 @@ it and add it again.
 
 By default only reports of crime, suspicious activity or danger inside your area buzz phones;
 everything else stays in the feed, quietly. Each phone can change that under ☰ → Notifications →
-Local safety: **Key** (that default), **All** (every new post) or **None**. Only crime and
-suspicious-activity posts appear at all (no lost pets, collisions or everyday posts).
+Local safety: **Key** (that default), **All** (every new post) or **None**. Nextdoor, Ring Neighbors
+and news show only crime and suspicious activity; police and CHP posts all show, except pet and
+everyday ones.
