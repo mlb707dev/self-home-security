@@ -63,7 +63,7 @@ Video is heavy, constant and private. Serverless and web-hosting platforms are b
 ```
  Cameras ──▶ Scrypted (camera plugins) on the home computer
                 │
-                ├─ motion / doorbell ─▶ ffmpeg recorder ─▶ clip on the computer (last 7 days)
+                ├─ motion / doorbell ─▶ ffmpeg recorder ─▶ clip on the computer (last 2 days with a drive, 7 without)
                 │                                              │
                 ├─ OpenVINO / CoreML labels                    ├─▶ 1. encrypted upload ─▶ S3 storage
                 │   (person · vehicle · animal)                │      (Cloudflare R2, Backblaze B2 or similar;

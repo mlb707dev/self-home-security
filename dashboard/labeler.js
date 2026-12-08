@@ -20,6 +20,9 @@ const KEEP_DAYS = +(process.env.HOMECAM_LABEL_DAYS || 30);
 const CACHE_CLIPS = +(process.env.HOMECAM_CACHE_CLIPS || 150);
 const CACHE_DAYS = +(process.env.HOMECAM_CACHE_DAYS || 7);
 const CACHE_GB = +(process.env.HOMECAM_CACHE_GB || 10);
+// With the archive drive plugged in, every clip also lives there (and plays from there), so the
+// internal disk keeps much less: the last 2 days, at most 2 GB, never fewer than the newest 40.
+const DRIVE_CACHE = { days: +(process.env.HOMECAM_DRIVE_CACHE_DAYS || 2), gb: +(process.env.HOMECAM_DRIVE_CACHE_GB || 2), clips: 40 };
 const FRAMES = 12;
 
 let store = {};
@@ -80,16 +83,23 @@ function download(id) {
 // The internal disk keeps the last CACHE_DAYS of clips (at most CACHE_GB), and never fewer than
 // the newest CACHE_CLIPS. Age is the clip's own time, not when it was downloaded. Older clips
 // live on the archive drive and in the cloud backup.
+// With the drive plugged in, a clip leaves the internal disk only once its copy on the drive is
+// complete (same size) and the cloud backup has every copy it will send (uploads read from here).
 function trimCache() {
+  const drive = !!(archive && archive.ready && archive.ready());
+  const lim = drive ? DRIVE_CACHE : { days: CACHE_DAYS, gb: CACHE_GB, clips: CACHE_CLIPS };
   const files = fs.readdirSync(CACHE).filter(n => n.endsWith('.mp4')).map(n => {
     const st = fs.statSync(path.join(CACHE, n)), id = n.slice(0, -4);
-    return { n, size: st.size, t: (store[id] && store[id].start) || st.mtimeMs };
+    return { n, id, size: st.size, t: (store[id] && store[id].start) || st.mtimeMs };
   }).sort((x, y) => y.t - x.t);
-  const cutoff = Date.now() - CACHE_DAYS * 864e5;
+  const cutoff = Date.now() - lim.days * 864e5;
+  const safe = f => { if (!drive) return true;
+    const copy = archive.find(f.id); let same = false; try { same = !!copy && fs.statSync(copy).size === f.size; } catch {}
+    return same && (!cloud || !cloud.backedUp || cloud.backedUp(f.id, store[f.id])); };
   let total = 0;
   files.forEach((f, i) => {
     total += f.size;
-    if (i >= CACHE_CLIPS && (f.t < cutoff || total > CACHE_GB * 1e9)) fs.rmSync(path.join(CACHE, f.n), { force: true });
+    if (i >= lim.clips && (f.t < cutoff || total > lim.gb * 1e9) && safe(f)) { fs.rmSync(path.join(CACHE, f.n), { force: true }); total -= f.size; }
   });
 }
 
@@ -280,6 +290,9 @@ function relabel(r, opt) {
   if (!r || !Array.isArray(r.dets)) return null;
   return summarize(r.dets.map(f => f.map(([k, s, x, y, w, h]) => ({ c: KIND[k], s, b: [x, y, w, h] }))), opt);
 }
+
+// Trim also on a timer (not only when a clip lands), so a freshly plugged-in drive frees the disk.
+setTimeout(() => { try { trimCache(); } catch {} }, 2 * 60e3); setInterval(() => { try { trimCache(); } catch {} }, 30 * 60e3);
 
 module.exports = {
   start, stream, relabel,

@@ -7,7 +7,10 @@ Two layers:
 | Local USB drive (any size; 2 TB is plenty) | every clip, with its thumbnail and labels, plus a nightly copy of settings | years; oldest days roll off when the drive is nearly full |
 | Cloudflare R2, or similar S3-compatible storage (Backblaze B2, Amazon S3, Wasabi) | every clip, sent first; people, vehicles and doorbell presses kept longer | 30 days for everything, 12 months for important events |
 
-Without a drive, only the newest clips are kept on the Mac's internal disk.
+Without a drive, only the newest clips are kept on the Mac's internal disk (the last 7 days, at most
+10 GB). With the drive plugged in, the internal disk keeps just the last 2 days (at most 2 GB) for
+quick playback; older clips play straight from the drive. A clip leaves the internal disk only once
+its copy on the drive is complete and the cloud backup has it.
 
 ## Local drive setup (✅ built in)
 

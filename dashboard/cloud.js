@@ -143,4 +143,16 @@ function status() {
 }
 const recoveryKey = () => key().toString('base64');
 
-module.exports = { start, kick, status, configure, recoveryKey, encrypt, s3 };
+// True when the cloud already holds every copy of this clip that pump() would ever send (always
+// true when no cloud backup is set up). The internal disk may only drop a clip once this holds,
+// because uploads read from it.
+function backedUp(id, r) {
+  if (!conf()) return true;
+  if (!r || r.live) return true;
+  if (r.start > Date.now() - RECENT_DAYS * 864e5 && !ledger['recent/' + id + '.hce']) return false;
+  if (!r.labeled) return false;   // labelling may still mark it important, which adds a long-term copy
+  if (important(r) && r.start > Date.now() - KEEP_DAYS * 864e5 && !ledger['keep/' + id + '.hce']) return false;
+  return true;
+}
+
+module.exports = { start, kick, status, configure, recoveryKey, encrypt, s3, backedUp };
