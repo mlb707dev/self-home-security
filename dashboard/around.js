@@ -73,8 +73,14 @@ function localTerms(cfg) {
   return [...new Set(t.map(x => x.toLowerCase()))];
 }
 const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-function isLocal(i, terms) {
-  if (i.km != null || i.near) return true;   // already chosen by distance, or by a street inside the area
+// With a drawn area, local means inside it: a post must be placed inside the area (CHP), name a
+// street inside it or one of the household's own local words (near), or be danger that reaches the
+// home itself (a close wildfire, a strong quake; severe weather is for the home's own spot).
+// Town-wide posts are left out. The household's own feeds, texts and neighborhood-app posts stay.
+function isLocal(i, terms, strict) {
+  if (['alert', 'text', 'neighbors', 'feed'].includes(i.kind) || i.near) return true;
+  if (strict) return i.source === 'CHP' || ((i.tag === 'Fire' || i.tag === 'Quake') && !i.quiet);
+  if (i.km != null) return true;   // already chosen by distance
   if (!['news', 'official'].includes(i.kind) || !terms.length) return true;
   const t = `${i.title} ${i.detail || ''} ${i.kind === 'official' ? i.source || '' : ''}`;
   return terms.some(w => new RegExp('(^|[^\\p{L}])' + esc(w) + '($|[^\\p{L}])', 'iu').test(t));
@@ -266,13 +272,10 @@ async function build() {
     const xml = await (await get('https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=' + encodeURIComponent(q), 'application/rss+xml')).text();
     // only stories naming a street inside the drawn area (or one of the household's own local
     // words, never just the town): a town-wide story is not about this neighborhood
-    const pl = places(cfg), re = pl && validArea(cfg.area, cfg.lat, cfg.lon) ? streetPattern(pl.streets) : null;
-    const own = (Array.isArray(cfg.localTerms) ? cfg.localTerms : []).map(x => String(x || '').trim()).filter(x => x.length > 2);
-    const ownRe = own.length ? new RegExp('(^|[^\\p{L}])(' + own.map(esc).join('|') + ')($|[^\\p{L}])', 'iu') : null;
-    const out = [];
+    const where = nearMatcher(cfg), out = [];
     for (const i of parseFeed(xml, 'Local news', 'news').slice(0, 40)) {
-      const t = `${i.title} ${i.detail || ''}`, m = (re && t.match(re)) || (ownRe && t.match(ownRe));
-      if (m) out.push({ ...i, detail: `Names ${(m[2] || m[0]).trim()}, inside your area`, near: true });
+      const w = where(`${i.title} ${i.detail || ''}`);
+      if (w) out.push({ ...i, detail: `Names ${w}, inside your area`, near: true });
     }
     return out;
   }).then(x => items.push(...x)).catch(e => errors.push('news: ' + e.message)));
@@ -328,12 +331,16 @@ async function build() {
   await Promise.all(jobs);
   items.push(...textItems());
   if (cfg.neighbors !== false) items.push(...mail.items());
+  // the town's own police posts count as inside the area when they name a street in it
+  const where = nearMatcher(cfg), strict = !!validArea(cfg.area, cfg.lat, cfg.lon);
+  for (const i of items) if (i.kind === 'official' && !i.near && i.km == null && i.source !== 'CHP') {
+    const w = where(`${i.title} ${i.detail || ''}`); if (w) { i.near = true; i.detail = `${i.detail ? i.detail + ' · ' : ''}names ${w}, inside your area`; } }
   // Newest first, like a social feed, and only very local. Official alerts are rare, so they stay
   // for 30 days; news two weeks; the rest a week.
   const weekAgo = Date.now() - 7 * 864e5, twoWeeks = Date.now() - 14 * 864e5, monthAgo = Date.now() - 30 * 864e5;
   const seen = new Set(), terms = [...new Set([...localTerms(cfg), ...(((readPlaces(cfg) || {}).towns) || []).map(t => townWord(t).toLowerCase())])];
   for (const i of items) i.topic = i.topic || topicOf(i);
-  const list = items.filter(i => isLocal(i, terms) && !(i.kind === 'news' && ['Community', 'Pets'].includes(i.topic)) && (i.kind === 'alert' || !i.time || i.time > (i.kind === 'official' ? monthAgo : i.kind === 'news' ? twoWeeks : weekAgo)) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
+  const list = items.filter(i => isLocal(i, terms, strict) && !(i.kind === 'news' && ['Community', 'Pets'].includes(i.topic)) && (i.kind === 'alert' || !i.time || i.time > (i.kind === 'official' ? monthAgo : i.kind === 'news' ? twoWeeks : weekAgo)) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
     .sort((a, b) => (b.time || 0) - (a.time || 0))
     .slice(0, 80);
   try { remember(list); } catch (e) { errors.push('history: ' + e.message); }
@@ -382,7 +389,8 @@ function markAlerted(i) { const h = readHist(), k = hkey(i), x = h.find(y => hke
 // Same rules as the feed: only very local, and nothing from a source that is now switched off
 // (posts saved while news was on stay in the file, but stop showing once news is off).
 const history = () => { const c = readCfg(), terms = localTerms(c), off = { news: !c.news, alert: c.weather === false, official: c.nixle === false, neighbors: c.neighbors === false };
-  return readHist().filter(i => !off[i.kind] && !(i.kind === 'news' && !i.near) && isLocal(i, terms)); };   // town-wide news saved earlier stays hidden
+  const strict = !!validArea(c.area, c.lat, c.lon);
+  return readHist().filter(i => !off[i.kind] && !(i.kind === 'news' && !i.near) && isLocal(i, terms, strict)); };   // town-wide news saved earlier stays hidden
 
 // Which local posts are worth a phone alert: crime, suspicious activity and danger, any hour.
 // Pet posts (lost / found / missing animals) never alert, unless an animal attacked someone.
@@ -448,6 +456,14 @@ function places(c) {
 const SUFFIX = { street: 'st', avenue: 'ave', boulevard: 'blvd', road: 'rd', drive: 'dr', lane: 'ln', court: 'ct', way: 'way', place: 'pl', circle: 'cir',
   parkway: 'pkwy', highway: 'hwy', terrace: 'ter', trail: 'trl', loop: 'loop', square: 'sq' };
 const DIRS = { north: 'n', south: 's', east: 'e', west: 'w' };
+// Finds where a post is, by name: a street inside the drawn area, or one of the household's own
+// local words (never just the town). Returns the name found, or null.
+function nearMatcher(cfg) {
+  const pl = validArea(cfg.area, cfg.lat, cfg.lon) ? places(cfg) : null, re = pl ? streetPattern(pl.streets) : null;
+  const own = (Array.isArray(cfg.localTerms) ? cfg.localTerms : []).map(x => String(x || '').trim()).filter(x => x.length > 2);
+  const ownRe = own.length ? new RegExp('(^|[^\\p{L}])(' + own.map(esc).join('|') + ')($|[^\\p{L}])', 'iu') : null;
+  return t => { const m = (re && t.match(re)) || null, o = !m && ownRe && t.match(ownRe); return m ? m[0].trim() : o ? o[2].trim() : null; };
+}
 function streetPattern(streets) {
   const alts = new Set();
   for (const n of streets) {
