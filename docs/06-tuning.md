@@ -34,6 +34,9 @@ computer.
   **Keep stream on**: recordings then start the "Before the event" time (5 s by default) before the
   motion. It costs a steady stream all day (about 0.5-2 Mbit/s per camera), so turn it on where
   your internet plan allows.
+- Not offered for cloud cameras such as Ring: they stop detecting motion while a stream is open,
+  so a stream kept on all day means no motion events at all. For those, recordings start when the
+  camera's own motion alert arrives.
 
 **A battery camera drains fast**
 - Turn off **Record on this computer** for it, or remove it from other cameras' **Also record**.

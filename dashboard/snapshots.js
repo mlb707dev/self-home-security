@@ -60,6 +60,7 @@ async function devices() {
       battery: typeof s.batteryLevel?.value === 'number' ? Math.round(s.batteryLevel.value) : null,
       model: s.info?.value?.model || null,
       doorbell: (s.interfaces?.value || []).includes('BinarySensor'),
+      noWarm: /^@scrypted\/ring$/.test(s.pluginId?.value || ''),   // stops detecting motion while streaming (see recorder.js)
       talk: (s.interfaces?.value || []).includes('Intercom'),
       pictureAt: (cache.get(id) || fromDisk(id))?.changedAt || null,
       failingSince: trouble.get(id) || null,

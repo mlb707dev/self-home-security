@@ -43,11 +43,15 @@ const run = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { timeo
 function wants(name) {
   try { return camsettings.get(name).record !== false; } catch { return true; }
 }
+// Cameras that stop detecting motion while a stream is open (cloud cameras such as Ring): a stream
+// kept on all day would blind them, so "Keep stream on" never applies to them.
+const NO_WARM = /^@scrypted\/ring$/;
+function noWarm(c, id) { try { return NO_WARM.test(c.systemManager.getSystemState()[id].pluginId?.value || ''); } catch { return false; } }
 function isBattery(c, id) { try { return typeof c.systemManager.getSystemState()[id].batteryLevel?.value === 'number'; } catch { return false; } }
 // Seconds of video from before the event, for a camera whose stream is kept on; 0 otherwise.
 function preSecs(c, dev) {
   let s = {}; try { s = camsettings.get(dev.name); } catch {}
-  return s.warm && s.record !== false && !isBattery(c, dev.id) && warmOn[dev.name] ? Math.max(0, +s.before || 0) : 0;
+  return s.warm && s.record !== false && !isBattery(c, dev.id) && !noWarm(c, dev.id) && warmOn[dev.name] ? Math.max(0, +s.before || 0) : 0;
 }
 // Turns the camera hub's prebuffer on for cameras set to "Keep stream on", and off again only for
 // cameras this app switched on (a prebuffer the owner set up in the hub by hand is left alone).
@@ -57,7 +61,7 @@ async function syncWarm(c) {
     const dev = sm.getDeviceById(id);
     if (!dev || !(dev.interfaces || []).includes('VideoCamera') || !(dev.interfaces || []).includes('Settings')) continue;
     let s = {}; try { s = camsettings.get(dev.name); } catch {}
-    const want = !!(s.warm && s.record !== false && !isBattery(c, id));
+    const want = !!(s.warm && s.record !== false && !isBattery(c, id) && !noWarm(c, id));
     if (!want && !warmOn[dev.name]) continue;
     try {
       const st = (await dev.getSettings()).find(x => x.key === 'prebuffer:enabledStreams'); if (!st) continue;
