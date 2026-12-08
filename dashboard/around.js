@@ -86,6 +86,7 @@ async function setConfig(input) {
         app: okApp(f && f.app) || ((cur.links || []).find(x => x.url === okUrl(f && f.url)) || {}).app || undefined }))
       .filter(f => f.url && f.name),
     lat: cur.lat, lon: cur.lon, place: cur.place, state: cur.state,
+    area: input.clearArea ? undefined : validArea(input.area, cur.lat, cur.lon) || cur.area,
     localTerms: (Array.isArray(input.localTerms) ? input.localTerms : cur.localTerms || []).slice(0, 20)
       .map(x => String(x || '').replace(/[^\p{L}\p{N} .'&-]/gu, '').trim().slice(0, 40)).filter(x => x.length > 2),
   };
@@ -105,7 +106,7 @@ async function setConfig(input) {
   cache = { at: 0, data: null }; srcCache.clear(); gen++;
   return publicCfg(cfg);
 }
-const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, nixle: c.nixle !== false, chp: c.chp !== false, quakes: c.quakes !== false, fires: c.fires !== false, neighbors: c.neighbors !== false, localTerms: c.localTerms || [], town: townWord(c.place) || null, feeds: c.feeds, links: (c.links || []).map(l => ({ ...l, app: okApp(l.app) || undefined })), texts: readInbox().length });
+const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, nixle: c.nixle !== false, chp: c.chp !== false, quakes: c.quakes !== false, fires: c.fires !== false, area: !!validArea(c.area, c.lat, c.lon), neighbors: c.neighbors !== false, localTerms: c.localTerms || [], town: townWord(c.place) || null, feeds: c.feeds, links: (c.links || []).map(l => ({ ...l, app: okApp(l.app) || undefined })), texts: readInbox().length });
 
 // ---- forwarded alert texts ----
 function readInbox() { try { return JSON.parse(fs.readFileSync(INBOX, 'utf8')); } catch { return []; } }
@@ -172,6 +173,23 @@ function parseNixle(html) {
 // Distance in km between two points (close enough for a few dozen km).
 function dist(a, b, c, d) { const r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r; return Math.hypot(x, y) * 6371; }
 const CHP_KM = 4, QUAKE_KM = 60, FIRE_KM = 40;
+// The household's own neighborhood shape (optional, around.json "area": [[lat, lon], ...], e.g. the
+// same area drawn in their neighborhood app). When set, nearby incidents must fall inside it
+// instead of within CHP_KM of home. Kept only on the home computer.
+function inside(poly, lat, lon) {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ay, ax] = poly[i], [by, bx] = poly[j];
+    if ((ay > lat) !== (by > lat) && lon < (bx - ax) * (lat - ay) / (by - ay) + ax) hit = !hit;
+  }
+  return hit;
+}
+// 3 to 30 points, each within 15 km of home (a typo can't turn the whole region into "nearby").
+function validArea(a, lat, lon) {
+  if (!Array.isArray(a) || a.length < 3 || a.length > 30 || lat == null) return null;
+  const pts = a.map(p => Array.isArray(p) ? [Math.round(+p[0] * 1e4) / 1e4, Math.round(+p[1] * 1e4) / 1e4] : null);
+  return pts.every(p => p && isFinite(p[0]) && isFinite(p[1]) && dist(lat, lon, p[0], p[1]) <= 15) ? pts : null;
+}
 // CHP's statewide incident feed (media.chp.ca.gov/sa_xml/sa.xml): every open call with a
 // position. Kept: collisions, hit-and-runs, fires, wrong-way drivers, pursuits, shots and police
 // activity within a few km of the home's area. Debris, breakdowns and assists are left out.
@@ -184,19 +202,19 @@ function laTime(s) {   // "Dec  7 2026  7:31PM", California time
   const off = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', timeZoneName: 'shortOffset' }).formatToParts(new Date(guess)).find(p => p.type === 'timeZoneName').value;
   const o = /GMT([+-]\d+)/.exec(off); return guess - (o ? +o[1] : -8) * 36e5;
 }
-function parseChp(xml, lat, lon, maxKm) {
+function parseChp(xml, lat, lon, maxKm, area) {
   const g = (x, t) => ((new RegExp('<' + t + '>"?([^<"]*)"?</' + t + '>')).exec(x) || [])[1] || '';
   const out = [], seen = new Set();
   for (const m of xml.matchAll(/<Log ID\s*=\s*"([^"]+)">([\s\S]*?)<\/Log>/g)) {
     const x = m[2], ll = g(x, 'LATLON').split(':');
     if (ll.length !== 2 || !+ll[0]) continue;
     const km = dist(lat, lon, ll[0] / 1e6, -ll[1] / 1e6);
-    if (km > maxKm || seen.has(m[1])) continue;
-    const type = g(x, 'LogType').replace(/^\d+[A-Z]?-/, '').replace(/\bTrfc\b/g, 'Traffic').replace(/\bInj\b/g, 'Injury').replace(/\bUnkn\b/g, 'Unknown').replace(/\bNo Inj/g, 'No Injury').trim();
+    if ((area ? !inside(area, ll[0] / 1e6, -ll[1] / 1e6) : km > maxKm) || seen.has(m[1])) continue;
+    const type = g(x, 'LogType').replace(/^\d+[A-Z]?-/, '').replace(/\bTrfc\b/g, 'Traffic').replace(/\bInj\b/g, 'Injury').replace(/\bUnkn\b/g, 'Unknown').trim();
     if (!CHP_KEEP.test(type)) continue;
     seen.add(m[1]);
     const where = [g(x, 'Location'), g(x, 'LocationDesc')].filter(Boolean).join(' ').slice(0, 100);
-    out.push({ kind: 'official', tag: 'Police', title: `${type}${where ? ' · ' + where : ''}`.slice(0, 200), detail: `${km < 1 ? 'Under 1' : 'About ' + Math.round(km)} km from your area · reported to CHP`,
+    out.push({ kind: 'official', tag: 'Police', title: `${type}${where ? ' · ' + where : ''}`.slice(0, 200), detail: `${area ? 'In your neighborhood area · ' : ''}${km < 1 ? 'under 1' : 'about ' + Math.round(km)} km from home · reported to CHP`.replace(/^u/, 'U').replace(/^a/, 'A'),
       source: 'CHP', link: 'https://cad.chp.ca.gov/', time: laTime(g(x, 'LogTime')), km: Math.round(km * 10) / 10, level: 'advisory', quiet: !CHP_BUZZ.test(type) });
   }
   return out;
@@ -231,7 +249,7 @@ async function build() {
   const here = cfg.lat != null;
   if (here && cfg.chp !== false && /^ca$/i.test(cfg.state || '')) jobs.push(source('chp', SRC_TTL.chp, async () => {
     const xml = await (await get('https://media.chp.ca.gov/sa_xml/sa.xml', 'application/xml, text/xml')).text();
-    return parseChp(xml.slice(0, 5e6), cfg.lat, cfg.lon, CHP_KM);
+    return parseChp(xml.slice(0, 5e6), cfg.lat, cfg.lon, CHP_KM, validArea(cfg.area, cfg.lat, cfg.lon));
   }).then(x => items.push(...x)).catch(e => errors.push('CHP incidents: ' + e.message)));
   if (here && cfg.quakes !== false) jobs.push(source('quakes', SRC_TTL.quakes, async () => {
     const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
@@ -333,4 +351,4 @@ function safety(i) {
   return m ? m[0].toLowerCase() : null;
 }
 
-module.exports = { feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed, parseNixle, parseChp, safety, alertWhy, history, markAlerted };
+module.exports = { inside, validArea, feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed, parseNixle, parseChp, safety, alertWhy, history, markAlerted };

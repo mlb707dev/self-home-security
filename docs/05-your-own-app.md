@@ -105,6 +105,13 @@ The home computer fetches everything, so phones never contact these sites.
 7. Optional: forward local police or city alert texts from your phone (the steps are on the
    setup screen).
 
+**Your own neighborhood shape (optional).** By default "nearby" means a circle of about 4 km
+around home. If your neighborhood app lets you draw your area (most do), the same shape can be
+used instead: add `"area": [[lat, lon], [lat, lon], ...]` (3 to 30 corners, each within 15 km of
+home) to `~/homecam/around.json` on the home computer. Nearby incidents then have to fall inside
+it. The setup screen shows when a shape is in use. Like the location, it never leaves the home
+computer.
+
 The feed refreshes every minute while it is open. Weather is checked every minute and the other
 sources about every 5 minutes.
 
