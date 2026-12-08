@@ -852,7 +852,10 @@ function renderAround() {
   // linking to the original post to read more or join in there.
   const icon = { alert:'⚠️', news:'📰', feed:'📣', text:'💬', official:'🚓' };
   // the platform it came through (Nixle, Google News, a text…) next to who posted it
-  const viaText = i => { const t = `${i.title} ${i.detail || ''} ${i.source || ''}`; return /nextdoor/i.test(t) ? 'Nextdoor' : /\bring\b|neighbors/i.test(t) ? 'Neighborhood app' : /nixle|888777/i.test(t) ? 'Nixle' : /citizen/i.test(t) ? 'Citizen' : 'Text'; };
+  // a forwarded text names its app when it mentions one of this home's neighborhood app buttons
+  const viaText = i => { const t = `${i.title} ${i.detail || ''} ${i.source || ''}`;
+    const l = (A.links || []).find(l => { const w = String(l.name || '').split(/\s+/)[0].replace(/[^\p{L}\p{N}]/gu, ''); return w.length > 2 && new RegExp('\\b' + w + '\\b', 'iu').test(t); });
+    return l ? l.name : /nixle|888777/i.test(t) ? 'Nixle' : 'Text'; };
   const tag = i => ({ alert:'National Weather Service', official:'Nixle', news:'Google News' })[i.kind] || (i.kind === 'text' ? viaText(i) + ' · forwarded text' : 'Feed');
   const site = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
   const row = i => { const inner = `<span class="i">${icon[i.kind] || '📰'}</span><div style="min-width:0"><span class="atag ${i.kind}">${esc(tag(i))}</span><b>${esc(i.title)}</b><span>${esc(i.source || '')}${i.time ? ' · ' + ago(i.time) : ''}${i.until ? ' · until ' + dayLabel(i.until) + ' ' + fmtTime(i.until) : ''}</span>${i.detail ? `<span style="display:block">${esc(i.detail)}</span>` : ''}${i.alerted ? '<span class="atag alert" style="display:table;margin-top:6px">🔔 Alerted phones</span>' : i.safety ? `<span class="atag text" style="display:table;margin-top:6px">🚨 ${esc(i.safety)}</span>` : ''}${i.link ? `<span class="open">${i.kind === 'news' ? 'Read the full story' : 'Open on ' + esc(site(i.link))} ↗</span>` : ''}</div>`;

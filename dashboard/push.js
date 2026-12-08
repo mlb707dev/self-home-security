@@ -114,14 +114,19 @@ function vapidHeader(endpoint, contact) {
   return `vapid t=${unsigned}.${b64u(sig)}, k=${k.pubB64}`;
 }
 
-async function sendOne(sub, msg, contact) {
+// Topic (a newer alert replaces an undelivered older one with the same topic): always 32
+// URL-safe base64 characters, made from the tag. Apple refused some shorter, odd-length topics
+// (BadWebPushTopic) and the alert was lost, so a refused topic is also retried without one.
+const topicOf = tag => crypto.createHash('sha256').update(String(tag)).digest('base64url').slice(0, 32);
+async function sendOne(sub, msg, contact, noTopic) {
   const r = await fetch(sub.endpoint, {
     method: 'POST', signal: AbortSignal.timeout(15000),
     headers: { 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: String(msg.ttl || 3600),
-      urgency: msg.urgency || 'high', ...(msg.tag ? { topic: String(msg.tag).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) } : {}),
+      urgency: msg.urgency || 'high', ...(msg.tag && !noTopic ? { topic: topicOf(msg.tag) } : {}),
       authorization: vapidHeader(sub.endpoint, contact) },
     body: encrypt(sub, JSON.stringify({ title: msg.title, body: msg.body, url: msg.url, tag: msg.tag })),
   });
+  if (r.status === 400 && !noTopic && msg.tag) { const t = await r.text().catch(() => ''); if (/Topic/i.test(t)) return sendOne(sub, msg, contact, true); throw new Error('push service 400 ' + t.slice(0, 120)); }
   if (r.status === 404 || r.status === 410) return 'gone';
   if (!r.ok) throw new Error('push service ' + r.status + ' ' + (await r.text().catch(() => '')).slice(0, 120));
   return 'ok';
