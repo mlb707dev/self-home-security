@@ -1988,10 +1988,10 @@ function stopTalk() {
   const btn = $('talkbtn'); if (btn) { btn.classList.remove('on'); btn.textContent = '🎙 Hold for Talk'; }
   return was;
 }
-window.addEventListener('pagehide', stopTalk);
+window.addEventListener('pagehide', () => { stopTalk(); try { localStorage.setItem('hcAway', String(Date.now())); } catch {} });
 document.addEventListener('visibilitychange', () => {
   // live view sleeps while the app is in the background (saves the camera battery) and comes back on return
-  if (document.hidden) { S.hiddenAt = Date.now(); stopTalk(); if (S.liveOn) { stopLiveStream(); S.liveOn = null; S.liveBg = true; } }
+  if (document.hidden) { S.hiddenAt = Date.now(); try { localStorage.setItem('hcAway', String(S.hiddenAt)); } catch {} stopTalk(); if (S.liveOn) { stopLiveStream(); S.liveOn = null; S.liveBg = true; } }
   else takePendingAlert('visible').then(opened => {   // a tapped alert wins over everything below
     if (!opened) setTimeout(() => takePendingAlert('late'), 2000);   // the worker may still be telling the home computer
     if (opened || Date.now() - alertOpenedAt < 15e3 || !S.liveBg) return;
@@ -2081,6 +2081,13 @@ async function takePendingAlert(why) {
   } catch {}
   if (!got) try { const j = await (await fetch('/api/tapped', { cache:'no-store' })).json(); if (j && j.url) { got = j.url; how = 'server'; } } catch {}
   else fetch('/api/tapped', { cache:'no-store' }).catch(() => {});   // clear the copy there too
+  // Neither arrived (on iPhone the worker's tap handling doesn't always run): if an alert reached the
+  // phones while the app was away, opening the app now is almost always that alert's tap, so open it.
+  if (!got && (why === 'late' || why === 'start')) try {
+    const away = +localStorage.getItem('hcAway') || 0;
+    if (away) { const a = (await loadAlerts()).find(x => !x.held && x.kind !== 'test' && x.at > away && Date.now() - x.at < 15 * 60e3);
+      if (a) { got = '/#/alert/' + a.id; how = 'newest'; } }
+  } catch {}
   tapDiag(why || 'check', { how: how || 'none', got: got || '' });
   if (!got) return false;
   openFromAlert(got); return true;

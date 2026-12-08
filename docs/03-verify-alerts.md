@@ -52,7 +52,9 @@ off in the maker's app. The app also sends a "missed recordings" alert when that
 - **Neighborhood**: that post at the top of Around you.
 - **Power out / back / home computer battery low**: the system status card.
 
-This works whether the app was closed or already open in the background.
+This works whether the app was closed or already open in the background. If the phone doesn't pass on
+which notification was tapped (iPhone sometimes drops it), opening the app within 15 minutes of an
+alert opens the newest alert that arrived while the app was away.
 
 ## Outside check: when the whole home computer goes offline
 
