@@ -190,7 +190,7 @@
   .atag { display:inline-block; font-size:10px; font-weight:800; letter-spacing:.03em; text-transform:uppercase; border-radius:5px; padding:2px 6px; margin:0 6px 3px 0; background:#222733; color:#cfd6e4; }
   .snzline { color:var(--mid); font-size:12px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; } .snzin { display:block; margin-top:6px; } .snzin .chip { font-size:12px; padding:4px 10px; } .snzt { border-top:1px solid var(--line); padding:10px 0; } .snzt .m { color:var(--mid); font-size:13px; margin-top:4px; }
   table.perf { width:100%; border-collapse:collapse; font-size:13px; } table.perf th { text-align:left; color:var(--mid); font-weight:600; font-size:11px; text-transform:uppercase; padding:6px 6px; } table.perf td { padding:8px 6px; border-top:1px solid var(--line); white-space:nowrap; } table.perf small { color:var(--mid); } table.perf tr.tot td { font-weight:700; }
-  .atag.official { background:#16224a; color:#b4c6ff; } .arow.official { border-color:rgba(99,132,255,.4); }
+  .atag.topic { background:#2a2440; color:#d6c8ff; } .atag.official { background:#16224a; color:#b4c6ff; } .arow.official { border-color:rgba(99,132,255,.4); }
   .arow .open { display:block; margin-top:4px; color:#8fb4ff; font-weight:600; }
   .atag.alert { background:#3b2a07; color:#ffd58a; } .atag.text { background:#4a1717; color:#ffb4b4; } .atag.news { background:#0f2f4a; color:#9fd2ff; } .atag.feed { background:#173a26; color:#9ff0c0; }
   .applinks { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 10px; }
@@ -924,7 +924,7 @@ function renderAround() {
   // one short label per post: where it came from, in the household's own terms
   const tag = i => i.tag || ({ alert:'Weather', official:'Police', news:'News' })[i.kind] || (i.kind === 'text' ? viaText(i) : i.source || 'Feed');
   const site = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-  const row = i => { const inner = `<span class="i">${({ Quake:'🌐', Fire:'🔥' })[i.tag] || icon[i.kind] || '📰'}</span><div style="min-width:0"><span class="atag ${i.kind}">${esc(tag(i))}</span><b>${esc(i.title)}</b><span>${esc(i.source || '')}${i.time ? ' · ' + ago(i.time) : ''}${i.until ? ' · until ' + dayLabel(i.until) + ' ' + fmtTime(i.until) : ''}</span>${i.detail ? `<span style="display:block">${esc(i.detail)}</span>` : ''}${i.alerted ? '<span class="atag alert" style="display:table;margin-top:6px">🔔 Alerted phones</span>' : i.safety ? `<span class="atag text" style="display:table;margin-top:6px">🚨 ${esc(i.safety)}</span>` : ''}${i.link ? `<span class="open">${i.kind === 'news' ? 'Read the full story' : i.kind === 'neighbors' && i.tag ? 'Open this post in ' + esc(i.tag) : 'Open on ' + esc(site(i.link))} ↗</span>` : ''}</div>`;
+  const row = i => { const inner = `<span class="i">${({ Quake:'🌐', Fire:'🔥' })[i.tag] || icon[i.kind] || '📰'}</span><div style="min-width:0"><span class="atag ${i.kind}">${esc(tag(i))}</span>${i.topic && i.topic !== tag(i) ? `<span class="atag topic">${esc(i.topic)}</span>` : ''}<b>${esc(i.title)}</b><span>${esc(i.source || '')}${i.time ? ' · ' + dayLabel(i.time) + ' ' + fmtTime(i.time) + ' (' + ago(i.time) + ')' : ''}${i.until ? ' · until ' + dayLabel(i.until) + ' ' + fmtTime(i.until) : ''}</span>${i.detail ? `<span style="display:block">${esc(i.detail)}</span>` : ''}${i.alerted ? '<span class="atag alert" style="display:table;margin-top:6px">🔔 Alerted phones</span>' : i.safety ? `<span class="atag text" style="display:table;margin-top:6px">🚨 ${esc(i.safety)}</span>` : ''}${i.link ? `<span class="open">${i.kind === 'news' ? 'Read the full story' : i.kind === 'neighbors' && i.tag ? 'Open this post in ' + esc(i.tag) : 'Open on ' + esc(site(i.link))} ↗</span>` : ''}</div>`;
     return i.link ? `<a class="arow ${i.kind}" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<div class="arow ${i.kind}">${inner}</div>`; };
   const links = [...(A.links || [])]; if (NEIGHBORHOOD_URL && !links.some(l => l.url === NEIGHBORHOOD_URL)) links.unshift({ name:'Neighborhood', url:NEIGHBORHOOD_URL });
   const empty = !A.located && !A.feeds.length && !A.items.length;
@@ -1230,7 +1230,9 @@ function renderNotify() {
     body = `${paused ? `<div class="warn">⏸ Paused until ${fmtTime(P.prefs.pauseUntil)}${new Date(P.prefs.pauseUntil).toDateString() !== new Date().toDateString() ? ' ' + dayLabel(P.prefs.pauseUntil) : ''}. Nothing is sent to this phone until then.<div style="margin-top:8px"><button class="chip primary" id="presume">Resume now</button></div></div>`
       : `<div class="ctlrow"><button class="chip" data-pause="1">⏸ Pause 1 hour</button><button class="chip" data-pause="morning">⏸ Pause until 7 AM</button></div>`}
       <h2 class="sec">Send me</h2>
-      ${PUSH_KINDS.map(([k, t, sub]) => `<div class="setrow"><span>${t}${sub ? `<small>${sub}</small>` : ''}${P.prefs[k] ? `<span class="snzin">${snoozeLine(P, { kind:k }, SNZ_NAME[k] + ' alerts')}</span>` : ''}</span><button class="switch ${P.prefs[k] ? 'on' : ''}" data-pk="${k}" aria-label="${t}"></button></div>`).join('')}
+      ${PUSH_KINDS.map(([k, t, sub]) => `<div class="setrow"${k === 'around' ? ' style="flex-wrap:wrap"' : ''}><span>${t}${sub ? `<small>${k === 'around' ? ({ key:'Key only: break-ins, theft, suspicious activity, danger, urgent police and city alerts, severe weather.', all:'Every new post in Around you: news, police, Nextdoor and Ring Neighbors, community notices.', none:'No neighborhood alerts. Everything still shows in Around you.' })[!P.prefs.around ? 'none' : P.prefs.aroundLevel || 'key'] : sub}</small>` : ''}${P.prefs[k] ? `<span class="snzin">${snoozeLine(P, { kind:k }, SNZ_NAME[k] + ' alerts')}</span>` : ''}</span>${k === 'around'
+        ? `<span class="seg">${[['key', 'Key'], ['all', 'All'], ['none', 'None']].map(([v, l]) => `<button data-alv="${v}" class="${(!P.prefs.around ? 'none' : P.prefs.aroundLevel || 'key') === v ? 'on' : ''}">${l}</button>`).join('')}</span>`
+        : `<button class="switch ${P.prefs[k] ? 'on' : ''}" data-pk="${k}" aria-label="${t}"></button>`}</div>`).join('')}
       <div class="note">Doorbell presses, people and animals arrive within seconds: the home computer checks the live picture while it records, using each camera's zones and sensitivity. Vehicles take a minute or two longer (it waits for the clip to tell parked from moving).</div>
       ${names.length ? `<h2 class="sec">From these cameras</h2>
       ${names.map(n => `<div class="setrow"><span>${esc(n)}${cams[n] === false ? '' : `<span class="snzin">${snoozeLine(P, { camera:n }, n)}</span>`}</span><button class="switch ${cams[n] === false ? '' : 'on'}" data-pcam="${esc(n)}" aria-label="${esc(n)}"></button></div>`).join('')}` : ''}
@@ -1274,6 +1276,10 @@ function renderNotify() {
   const qon = $('pqon'); if (qon) qon.onclick = () => save({ quiet:{ ...Qn(), on:!Qn().on } });
   ['pqfrom', 'pqto'].forEach(id => { const s = $(id); if (s) s.onchange = () => save({ quiet:{ ...Qn(), [id === 'pqfrom' ? 'from' : 'to']:s.value } }); });
   document.querySelectorAll('[data-pqa]').forEach(b => b.onclick = () => { const q = Qn(), k = b.dataset.pqa; q.allow = q.allow.includes(k) ? q.allow.filter(x => x !== k) : [...q.allow, k]; save({ quiet:q }); });
+  document.querySelectorAll('[data-alv]').forEach(b => b.onclick = async () => {
+    const v = b.dataset.alv, prefs = v === 'none' ? { around:false } : { around:true, aroundLevel:v };
+    try { P.prefs = (await pushPost('prefs', { endpoint:P.sub.endpoint, prefs })).prefs; render(); } catch (e) { msg('Not saved: ' + e.message); }
+  });
   document.querySelectorAll('[data-pk]').forEach(b => b.onclick = async () => {
     const k = b.dataset.pk, v = !P.prefs[k];
     try { P.prefs = (await pushPost('prefs', { endpoint:P.sub.endpoint, prefs:{ [k]:v } })).prefs; b.classList.toggle('on', P.prefs[k]); } catch (e) { msg('Not saved: ' + e.message); }

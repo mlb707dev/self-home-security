@@ -47,6 +47,24 @@ const round2 = v => Math.round(+v * 100) / 100;
 // Only very local posts: news and police/city posts must name the town or one of the household's
 // own local words (a neighborhood, a street, a park), kept only in around.json on this computer.
 // Weather alerts are for the home's own spot, and the household's own feeds and texts are kept as they are.
+const STATES = { AL:'Alabama', AK:'Alaska', AZ:'Arizona', AR:'Arkansas', CA:'California', CO:'Colorado', CT:'Connecticut', DE:'Delaware', FL:'Florida', GA:'Georgia', HI:'Hawaii', ID:'Idaho', IL:'Illinois', IN:'Indiana', IA:'Iowa', KS:'Kansas', KY:'Kentucky', LA:'Louisiana', ME:'Maine', MD:'Maryland', MA:'Massachusetts', MI:'Michigan', MN:'Minnesota', MS:'Mississippi', MO:'Missouri', MT:'Montana', NE:'Nebraska', NV:'Nevada', NH:'New Hampshire', NJ:'New Jersey', NM:'New Mexico', NY:'New York', NC:'North Carolina', ND:'North Dakota', OH:'Ohio', OK:'Oklahoma', OR:'Oregon', PA:'Pennsylvania', RI:'Rhode Island', SC:'South Carolina', SD:'South Dakota', TN:'Tennessee', TX:'Texas', UT:'Utah', VT:'Vermont', VA:'Virginia', WA:'Washington', WV:'West Virginia', WI:'Wisconsin', WY:'Wyoming', DC:'District of Columbia' };
+// What a post is about, shown as its topic tag. News keeps only the safety topics (not Community).
+const TOPICS = [
+  ['Missing', /\b(missing (child|person|teen|girl|boy|woman|man|senior|juvenile|adult)|at-risk missing|amber alert|silver alert|located safe)\b/i],
+  ['Fire', /\b(fire|fires|wildfire|blaze|arson|burned|burning|smoke)\b/i],
+  ['Traffic', /\b(crash\w*|collision|hit[- ]and[- ]run|dui|drunk driv\w*|wrong[- ]way|motorcyclist|pedestrian|road clos\w*|lane clos\w*|sig ?alert|rollover|overturned)\b/i],
+  ['Hazard', /\b(gas leak|spill|hazmat|boil[- ]water|evacuat\w*|shelter[- ]in[- ]place|lockdown|explosion|downed (power )?lines?)\b/i],
+  ['Crime', null],   // the safety words (see SAFETY), pets aside
+  ['Flood & weather', /\b(flood\w*|king tides?|sandbag\w*|storms?|high winds?|heat wave|extreme heat|freeze|tornado|power outages?|outages?|atmospheric river|weather)\b/i],
+];
+function topicOf(i) {
+  if (i.kind === 'alert') return 'Flood & weather';
+  const t = `${i.title || ''} ${i.detail || ''}`;
+  // in news, "fraud" alone is mostly politics (election claims), not a danger nearby
+  const crimeText = i.kind === 'news' ? t.replace(/\bfraud\w*/gi, '') : t;
+  for (const [name, re] of TOPICS) if (re ? re.test(t) : (!PET.test(t) || VIOLENT.test(t)) && SAFETY.test(crimeText)) return name;
+  return PET.test(t) ? 'Pets' : 'Community';
+}
 const townWord = place => String(place || '').replace(/\s+(city|town|village|township|borough)$/i, '').trim();
 function localTerms(cfg) {
   const t = [townWord(cfg.place), ...(Array.isArray(cfg.localTerms) ? cfg.localTerms : [])].map(x => String(x || '').trim()).filter(x => x.length > 2);
@@ -238,8 +256,11 @@ async function build() {
     return out;
   }).then(x => items.push(...x)).catch(e => errors.push('alerts: ' + e.message)));
   if (cfg.place && cfg.news) jobs.push(source('news', SRC_TTL.news, async () => {
-    // everything about the town from the last two weeks; only posts naming it (or a local word) are kept
-    const q = `"${cfg.place}" ${cfg.state || ''} when:14d`;
+    // safety stories from the last two weeks about the town, and the other towns the drawn area
+    // covers; only stories naming one of them (or a local word) are kept, and only safety topics
+    const towns = [...new Set([cfg.place, ...(((readPlaces(cfg) || {}).towns) || [])].filter(Boolean))].slice(0, 4);
+    const state = STATES[String(cfg.state || '').toUpperCase()] || cfg.state || '';
+    const q = `(${towns.map(t => '"' + t + '"').join(' OR ')}) ${state} (police OR crime OR shooting OR stabbing OR robbery OR burglary OR theft OR arrested OR suspect OR crash OR collision OR fire OR missing OR flood OR evacuation OR killed) when:14d`;
     const xml = await (await get('https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=' + encodeURIComponent(q), 'application/rss+xml')).text();
     return parseFeed(xml, 'Local news', 'news').slice(0, 40);
   }).then(x => items.push(...x)).catch(e => errors.push('news: ' + e.message)));
@@ -297,15 +318,17 @@ async function build() {
   // Newest first, like a social feed, and only very local. Official alerts are rare, so they stay
   // for 30 days; news two weeks; the rest a week.
   const weekAgo = Date.now() - 7 * 864e5, twoWeeks = Date.now() - 14 * 864e5, monthAgo = Date.now() - 30 * 864e5;
-  const seen = new Set(), terms = localTerms(cfg);
-  const list = items.filter(i => isLocal(i, terms) && (i.kind === 'alert' || !i.time || i.time > (i.kind === 'official' ? monthAgo : i.kind === 'news' ? twoWeeks : weekAgo)) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
+  const seen = new Set(), terms = [...new Set([...localTerms(cfg), ...(((readPlaces(cfg) || {}).towns) || []).map(t => townWord(t).toLowerCase())])];
+  for (const i of items) i.topic = i.topic || topicOf(i);
+  const list = items.filter(i => isLocal(i, terms) && !(i.kind === 'news' && ['Community', 'Pets'].includes(i.topic)) && (i.kind === 'alert' || !i.time || i.time > (i.kind === 'official' ? monthAgo : i.kind === 'news' ? twoWeeks : weekAgo)) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
     .sort((a, b) => (b.time || 0) - (a.time || 0))
     .slice(0, 80);
   try { remember(list); } catch (e) { errors.push('history: ' + e.message); }
   // Latest also keeps the past week's posts that have since dropped off their source (a CHP call
   // closes within the hour), so the feed reads like a timeline, not only what is open right now.
   const cur = new Set(list.map(i => i.title.toLowerCase()));
-  const past = history().filter(h => h.kind !== 'alert' && h.kind !== 'text' && (h.time || h.seen) > weekAgo && !cur.has(h.title.toLowerCase())).map(h => ({ ...h, past: true }));
+  const past = history().filter(h => h.kind !== 'alert' && h.kind !== 'text' && (h.time || h.seen) > weekAgo && !cur.has(h.title.toLowerCase()))
+    .map(h => ({ ...h, topic: h.topic || topicOf(h), past: true })).filter(h => !(h.kind === 'news' && ['Community', 'Pets'].includes(h.topic)));
   const all = list.concat(past).sort((a, b) => (b.time || 0) - (a.time || 0)).slice(0, 80);
   return { ...publicCfg(cfg), items: all, errors, updated: Date.now() };
 }
@@ -333,7 +356,7 @@ function remember(items) {
     have.add(hkey(i));
     const why = alertWhy(i);
     h.push({ kind: i.kind, title: i.title, detail: i.detail || undefined, source: i.source || undefined, link: i.link || undefined,
-      level: i.level || undefined, tag: i.tag || undefined, km: i.km != null ? i.km : undefined, quiet: i.quiet || undefined, time: i.time || now, seen: now, safety: why || undefined });
+      level: i.level || undefined, tag: i.tag || undefined, topic: i.topic || undefined, km: i.km != null ? i.km : undefined, quiet: i.quiet || undefined, time: i.time || now, seen: now, safety: why || undefined });
     added++;
   }
   if (!added) return 0;
@@ -425,4 +448,4 @@ function streetPattern(streets) {
 }
 // The home spot (rounded) and the neighborhood shape, for the area editor (admins only).
 const areaInfo = () => { const c = readCfg(); return { lat: c.lat != null ? c.lat : null, lon: c.lon != null ? c.lon : null, area: validArea(c.area, c.lat, c.lon) }; };
-module.exports = { inside, validArea, areaInfo, dist, streetPattern, feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed, parseNixle, parseChp, safety, alertWhy, history, markAlerted };
+module.exports = { topicOf, inside, validArea, areaInfo, dist, streetPattern, feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed, parseNixle, parseChp, safety, alertWhy, history, markAlerted };

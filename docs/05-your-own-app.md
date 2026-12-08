@@ -79,8 +79,9 @@ The home computer fetches everything, so phones never contact these sites.
    - **🔥 Wildfires** (California): CAL FIRE active fires within 40 km; phones buzz within 15 km.
    - **🌐 Earthquakes**: USGS, magnitude 3 or more within 60 km; phones buzz at 4.5 or more within
      40 km.
-   - **📰 Local safety news** for your town (off unless you switch it on: news sites mostly cover the
-     wider area, so the feed stays to police, city and severe weather alerts).
+   - **📰 Local safety news** for your town and the towns your area reaches into (off unless you
+     switch it on). Only safety stories are kept: crime, crashes, fires, missing people, floods and
+     other danger. Council, election and everyday stories are left out.
    - **Local feeds**: add any RSS feed (city news, school district, local paper).
 4. Under **Only very local**, add your neighborhood, nearby streets, parks or schools. News and
    police posts show only when they name your town or one of these words, so regional stories
@@ -140,7 +141,16 @@ sources about every 5 minutes.
 
 **Smart alerts.** Break-ins, theft, suspicious activity and other danger, police and city alerts
 marked urgent, and severe weather send a phone alert at any hour. Lost-pet and everyday posts stay
-in the feed without a buzz. Each phone turns these on or off under ☰ → Notifications → Local safety.
+in the feed without a buzz.
+
+**Tags and times.** Every post shows where it came from (police, news, Nextdoor…), a topic tag
+(Crime, Traffic, Fire, Missing, Hazard, Flood & weather, Pets or Community) and the exact day and
+time it was posted, with how long ago.
+
+**Key, All or None.** Each phone picks its own level under ☰ → Notifications → Local safety:
+**Key** buzzes only for crime, danger and urgent alerts (the default), **All** buzzes for every new
+post in the last 6 hours, **None** turns neighborhood alerts off on that phone. Everything still
+shows in the feed and in Alert history.
 
 **Snooze just the neighborhood.** At the top of Around you, on any neighborhood alert, or under
 Notifications, choose 1 hour, until 7 AM, 1 day or 1 week. Only neighborhood alerts pause on that

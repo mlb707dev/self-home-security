@@ -111,5 +111,6 @@ it and add it again.
 7. **Send a test alert** at the bottom of setup. It appears in the feed and in Alert history, and
    buzzes every phone with neighborhood alerts on.
 
-Only reports of crime, suspicious activity or danger inside your area buzz phones. Everything
-else stays in the feed, quietly.
+By default only reports of crime, suspicious activity or danger inside your area buzz phones;
+everything else stays in the feed, quietly. Each phone can change that under ☰ → Notifications →
+Local safety: **Key** (that default), **All** (every new post) or **None**.

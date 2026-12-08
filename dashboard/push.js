@@ -42,6 +42,9 @@ function cleanPrefs(p) {
   p = p || {};
   const out = {};
   for (const k of KINDS) out[k] = typeof p[k] === 'boolean' ? p[k] : DEFAULT_PREFS[k];
+  // neighborhood alerts: 'key' (crime, danger, severe weather: the default) or 'all' (every new post);
+  // none is around: false
+  out.aroundLevel = p.aroundLevel === 'all' ? 'all' : 'key';
   out.cams = {};
   for (const [n, v] of Object.entries(p.cams && typeof p.cams === 'object' ? p.cams : {}).slice(0, 40)) if (v === false) out.cams[String(n).slice(0, 60)] = false;
   const q = p.quiet && typeof p.quiet === 'object' ? p.quiet : {};
@@ -65,6 +68,7 @@ function inQuiet(q, now) {
 }
 // Does this phone want this alert right now? (tests and "send a test" ignore the rules)
 function wants(prefs, kind, camera, now) {
+  if (kind === 'aroundAll') { if (!prefs || prefs.aroundLevel !== 'all') return false; kind = 'around'; }   // a post that isn't key
   if (!prefs || !prefs[kind]) return false;
   if (kind !== 'around' && camera && prefs.cams && prefs.cams[camera] === false) return false;
   if (prefs.pauseUntil && prefs.pauseUntil > now) return false;
@@ -148,4 +152,6 @@ async function send(kind, msg, contact, onlyEndpoint, camera) {
   return { sent: list.length - gone.length - errors.length, gone: gone.length, errors };
 }
 
-module.exports = { wants, cleanPrefs, publicKey: () => keys().pubB64, subscribe, update, remove, find, send, count: () => readSubs().length, KINDS, DEFAULT_PREFS, encrypt, vapidHeader };
+// Whether any phone would take this kind of alert now (so posts nobody wants don't fill Alert history).
+const anyWants = kind => readSubs().some(s => wants(cleanPrefs(s.prefs), kind, null, Date.now()));
+module.exports = { anyWants, wants, cleanPrefs, publicKey: () => keys().pubB64, subscribe, update, remove, find, send, count: () => readSubs().length, KINDS, DEFAULT_PREFS, encrypt, vapidHeader };

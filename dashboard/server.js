@@ -987,7 +987,7 @@ function notify(kind, msg, coolKey, coolMs, camera, extra) {
   NOTE.cool.set(coolKey, Date.now());
   const n = newAlert(kind, msg, camera, extra);
   logAlert(n.a);   // in Alert history before any phone can be tapped, so the tap always finds it
-  push.send(kind, n.msg, pushContact(), undefined, camera)
+  push.send((extra && extra.sendKind) || kind, n.msg, pushContact(), undefined, camera)
     .then(r => { settleAlert(n.a, r.sent); if (r.sent || r.errors.length || r.gone) console.log(new Date().toISOString(), 'push', kind, `${r.sent} sent`, r.gone ? r.gone + ' gone' : '', r.errors[0] || ''); })
     .catch(e => console.log(new Date().toISOString(), 'push failed', String(e.message || e).slice(0, 120)));
 }
@@ -1061,13 +1061,16 @@ setInterval(async () => {
     if (!push.count()) { NOTE.aroundReady = true; return; }
     for (const i of d.items) {
       if (i.kind === 'text' || i.past) continue;   // texts alert the moment they arrive (see /api/around/inbox); past posts already had their turn
-      const hit = around.alertWhy(i);
-      if (!hit || (i.time && Date.now() - i.time > 6 * 36e5)) continue;
+      if (i.time && Date.now() - i.time > 6 * 36e5) continue;
+      // key posts (crime, danger, severe weather) go to phones on Key or All; every other new post
+      // only to phones set to All, and only if one is (so nobody's Alert history fills with them)
+      const hit = around.alertWhy(i), all = !hit && push.anyWants('aroundAll');
+      if (!hit && !all) continue;
       if (!seenOnce('a|' + i.title) || !NOTE.aroundReady) continue;
-      const icon = i.kind === 'alert' ? '⚠️ ' : '🚨 ';
-      notify('around', { title: icon + i.title.slice(0, 80), body: (i.detail || i.source || '').slice(0, 160), url: '/#/around', tag: 'alert' }, 'alert|' + i.title, 0, null,
-        { link: i.link || null, info: { title: i.title.slice(0, 200), detail: (i.detail || '').slice(0, 400), tag: i.tag || null, source: i.source || null } });   // a tap opens this post, with one tap into its app
-      try { around.markAlerted(i); } catch {}
+      const icon = i.kind === 'alert' ? '⚠️ ' : hit ? '🚨 ' : '🏘️ ';
+      notify('around', { title: icon + i.title.slice(0, 80), body: [i.topic, i.detail || i.source].filter(Boolean).join(' · ').slice(0, 160), url: '/#/around', tag: 'alert' }, 'alert|' + i.title, 0, null,
+        { link: i.link || null, sendKind: hit ? 'around' : 'aroundAll', info: { title: i.title.slice(0, 200), detail: (i.detail || '').slice(0, 400), tag: i.tag || null, source: i.source || null } });   // a tap opens this post, with one tap into its app
+      if (hit) try { around.markAlerted(i); } catch {}
     }
     NOTE.aroundReady = true;   // posts already there at start-up are not re-sent
   } catch {}

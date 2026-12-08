@@ -81,6 +81,9 @@ recorded and listed in the app: an alert no phone got (snoozed, paused or switch
 Alert history marked 🔕 *Not sent*. **Send a test alert** in Around you setup goes through the
 same path, so a snoozed phone shows it there without a sound. A snoozed item shows **Resume** in Notifications until it ends.
 
+Neighborhood alerts have a level per phone under ☰ → Notifications → Local safety: **Key**
+(crime, danger and urgent alerts only), **All** (every new post) or **None**.
+
 ## Watching a recording
 
 Tap the picture to pause or play. The buttons on the picture are ⏸/▶, the speed button (it shows
