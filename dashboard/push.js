@@ -48,8 +48,13 @@ function cleanPrefs(p) {
   out.quiet = { on: q.on === true, from: HHMM.test(q.from) ? q.from : '22:00', to: HHMM.test(q.to) ? q.to : '07:00',
     allow: (Array.isArray(q.allow) ? q.allow : ['doorbell', 'person', 'around']).filter(k => KINDS.includes(k)) };
   out.pauseUntil = typeof p.pauseUntil === 'number' && p.pauseUntil > Date.now() ? Math.min(p.pauseUntil, Date.now() + 7 * 864e5) : 0;
-  // snooze for neighborhood alerts only; camera alerts keep coming
-  out.aroundPauseUntil = typeof p.aroundPauseUntil === 'number' && p.aroundPauseUntil > Date.now() ? Math.min(p.aroundPauseUntil, Date.now() + 30 * 864e5) : 0;
+  // Snoozes: one kind of alert (e.g. only neighborhood, keep motion) or one camera, until a time.
+  // Up to 30 days; expired ones drop out. (aroundPauseUntil is the older name for snooze.around.)
+  const until = v => typeof v === 'number' && v > Date.now() ? Math.min(v, Date.now() + 30 * 864e5) : 0;
+  out.snooze = {};
+  for (const k of KINDS) { const v = until((p.snooze || {})[k]) || (k === 'around' ? until(p.aroundPauseUntil) : 0); if (v) out.snooze[k] = v; }
+  out.camSnooze = {};
+  for (const [n, v] of Object.entries(p.camSnooze && typeof p.camSnooze === 'object' ? p.camSnooze : {}).slice(0, 40)) if (until(v)) out.camSnooze[String(n).slice(0, 60)] = until(v);
   return out;
 }
 const mins = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
@@ -63,7 +68,8 @@ function wants(prefs, kind, camera, now) {
   if (!prefs || !prefs[kind]) return false;
   if (kind !== 'around' && camera && prefs.cams && prefs.cams[camera] === false) return false;
   if (prefs.pauseUntil && prefs.pauseUntil > now) return false;
-  if (kind === 'around' && prefs.aroundPauseUntil && prefs.aroundPauseUntil > now) return false;
+  if (prefs.snooze && prefs.snooze[kind] > now) return false;
+  if (kind !== 'around' && kind !== 'system' && camera && prefs.camSnooze && prefs.camSnooze[camera] > now) return false;
   // system health: the watchdog itself holds routine news until the daytime, so quiet hours don't apply
   if (kind !== 'system' && inQuiet(prefs.quiet, now) && !prefs.quiet.allow.includes(kind)) return false;
   return true;

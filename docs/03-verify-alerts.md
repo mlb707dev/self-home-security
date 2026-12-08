@@ -51,3 +51,11 @@ off in the maker's app. The app also sends a "missed recordings" alert when that
 
 This works whether the app was closed or already open in the background.
 
+## Snooze from the alert itself
+
+Every alert has **🔕 Snooze**: on its card when it opens, in Alert history, and next to each kind
+of alert and each camera under ☰ → Notifications. Choose what to quiet, that kind of alert (for
+example only neighborhood alerts, keeping motion) or everything from that camera, and for how
+long: 1 hour, until 7 AM, 1 day or 1 week. Only that phone goes quiet; everything is still
+recorded and listed in the app. A snoozed item shows **Resume** in Notifications until it ends.
+

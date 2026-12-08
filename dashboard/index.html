@@ -178,6 +178,7 @@
   .arow.alert { border-color:rgba(245,165,36,.45); background:rgba(245,165,36,.07); }
   .arow.text { border-color:rgba(239,68,68,.45); background:rgba(239,68,68,.07); }
   .atag { display:inline-block; font-size:10px; font-weight:800; letter-spacing:.03em; text-transform:uppercase; border-radius:5px; padding:2px 6px; margin:0 6px 3px 0; background:#222733; color:#cfd6e4; }
+  .snzline { color:var(--mid); font-size:12px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; } .snzin { display:block; margin-top:6px; } .snzin .chip { font-size:12px; padding:4px 10px; } .snzt { border-top:1px solid var(--line); padding:10px 0; } .snzt .m { color:var(--mid); font-size:13px; margin-top:4px; }
   table.perf { width:100%; border-collapse:collapse; font-size:13px; } table.perf th { text-align:left; color:var(--mid); font-weight:600; font-size:11px; text-transform:uppercase; padding:6px 6px; } table.perf td { padding:8px 6px; border-top:1px solid var(--line); white-space:nowrap; } table.perf small { color:var(--mid); } table.perf tr.tot td { font-weight:700; }
   .atag.official { background:#16224a; color:#b4c6ff; } .arow.official { border-color:rgba(99,132,255,.4); }
   .arow .open { display:block; margin-top:4px; color:#8fb4ff; font-weight:600; }
@@ -812,23 +813,60 @@ async function loadAroundHist() {
   try { S.aHist = (await (await fetch('/api/around/history', { cache:'no-store' })).json()).items || []; } catch { S.aHist = S.aHist || []; }
   if (S.view === 'around' && S.aTab === 'history') render();
 }
-// Snooze only neighborhood alerts on this phone; camera alerts keep coming.
-function aroundSnoozeHtml(P) {
+// ---- Snooze: one kind of alert, or one camera, on this phone, for a while ----
+// Opened from the alert itself (its card, Alert history) and from Notifications, so the choice
+// is right there when an alert is too much. Everything still records and shows in the app.
+const SNZ_NAME = { doorbell:'doorbell', person:'people', vehicle:'vehicle', animal:'animal', motion:'motion', around:'neighborhood', system:'system health' };
+const untilText = u => `${fmtTime(u)}${new Date(u).toDateString() !== new Date().toDateString() ? ' ' + dayLabel(u) : ''}`;
+const snoozedUntil = (P, w) => { const v = !P || !P.prefs ? 0 : w.kind ? (P.prefs.snooze || {})[w.kind] : (P.prefs.camSnooze || {})[w.camera]; return v && v > Date.now() ? v : 0; };
+async function setSnooze(P, w, val) {
+  const prefs = w.kind ? { snooze:{ ...(P.prefs.snooze || {}), [w.kind]:val } } : { camSnooze:{ ...(P.prefs.camSnooze || {}), [w.camera]:val } };
+  P.prefs = (await pushPost('prefs', { endpoint:P.sub.endpoint, prefs })).prefs;
+}
+// A one-line status with a Resume button, or a Snooze button (for settings and the feed).
+function snoozeLine(P, w, label) {
   if (!P || !P.sub || !P.prefs) return '';
-  if (!P.prefs.around) return `<div class="note" style="margin:0 0 8px">🔕 Neighborhood alerts are off on this phone (☰ → Notifications → Local safety). Everything still shows here.</div>`;
-  const u = P.prefs.aroundPauseUntil;
-  if (u && u > Date.now()) return `<div class="note" style="margin:0 0 8px">🔕 Neighborhood alerts snoozed on this phone until ${fmtTime(u)}${new Date(u).toDateString() !== new Date().toDateString() ? ' ' + dayLabel(u) : ''}. Camera alerts still come through. <button class="chip primary" data-asnz="0" style="margin-left:6px">Resume</button></div>`;
-  return `<div class="ctlrow" style="margin:0 0 8px;flex-wrap:wrap"><span style="color:var(--mid);font-size:12px;align-self:center">🔕 Snooze neighborhood alerts:</span><button class="chip" data-asnz="1h">1 hour</button><button class="chip" data-asnz="morning">Until 7 AM</button><button class="chip" data-asnz="1d">1 day</button><button class="chip" data-asnz="7d">1 week</button></div>`;
+  const u = snoozedUntil(P, w), key = w.kind ? 'k:' + w.kind : 'c:' + w.camera;
+  return u ? `<div class="snzline">🔕 ${esc(label)} snoozed until ${untilText(u)} <button class="chip primary" data-snzres="${esc(key)}">Resume</button></div>`
+    : `<button class="chip snzbtn" data-snzopen="${esc(key)}">🔕 Snooze ${esc(label)}</button>`;
 }
-function wireAroundSnooze(P, again) {
-  document.querySelectorAll('[data-asnz]').forEach(b => b.onclick = async () => {
-    const v = b.dataset.asnz, d = new Date();
-    if (v === 'morning') { if (d.getHours() >= 7) d.setDate(d.getDate() + 1); d.setHours(7, 0, 0, 0); }
-    else d.setTime(d.getTime() + ({ '1h':36e5, '1d':864e5, '7d':7 * 864e5 }[v] || 0));
-    try { P.prefs = (await pushPost('prefs', { endpoint:P.sub.endpoint, prefs:{ aroundPauseUntil: v === '0' ? 0 : d.getTime() } })).prefs; } catch {}
-    again();
-  });
+function wireSnoozeLines(P, again) {
+  const parse = k => k.startsWith('k:') ? { kind:k.slice(2) } : { camera:k.slice(2) };
+  document.querySelectorAll('[data-snzres]').forEach(b => b.onclick = async ev => { ev.stopPropagation(); try { await setSnooze(P, parse(b.dataset.snzres), 0); } catch {} again(); });
+  document.querySelectorAll('[data-snzopen]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const w = parse(b.dataset.snzopen); snoozeSheet(w.kind ? { kind:w.kind } : { camera:w.camera }, again); });
 }
+// The sheet: snooze this kind of alert, this camera, or both, for 1 hour to 1 week.
+async function snoozeSheet(o, after) {
+  document.querySelectorAll('.sheetbg').forEach(x => x.remove());
+  const bg = document.createElement('div'); bg.className = 'sheetbg';
+  document.body.appendChild(bg);
+  const close = () => { bg.remove(); if (after) after(); };
+  bg.onclick = e => { if (e.target === bg) close(); };
+  const draw = P => {
+    const targets = [o.kind && SNZ_NAME[o.kind] ? { kind:o.kind, label:`All ${SNZ_NAME[o.kind]} alerts` } : null,
+      o.camera ? { camera:o.camera, label:`Everything from ${o.camera}` } : null].filter(Boolean);
+    const ok = P && P.sub && P.prefs;
+    bg.innerHTML = `<div class="sheet" role="dialog" aria-label="Snooze alerts"><h3>🔕 Snooze alerts on this phone</h3>
+      <p>Only this phone goes quiet. Everything is still recorded and shows in the app, and other phones keep their own settings.</p>
+      ${!ok ? '<div class="note" style="margin-top:0">Notifications are not on for this phone yet.</div>' : targets.map((t, i) => { const u = snoozedUntil(P, t);
+        return `<div class="snzt"><b>${esc(t.label)}</b>${u ? `<div class="m">Snoozed until ${untilText(u)} <button class="chip primary" data-sr="${i}">Resume</button></div>`
+          : `<div class="ctlrow" style="flex-wrap:wrap;margin:6px 0 0">${[['1h', '1 hour'], ['morning', 'Until 7 AM'], ['1d', '1 day'], ['7d', '1 week']].map(([v, l]) => `<button class="chip" data-st="${i}" data-sv="${v}">${l}</button>`).join('')}</div>`}</div>`; }).join('')}
+      <button class="big-btn dark" id="snzset">All alert settings ›</button>
+      <button class="big-btn dark" id="snzx">Close</button></div>`;
+    $('snzx').onclick = close;
+    $('snzset').onclick = () => { bg.remove(); openNotify(); };
+    bg.querySelectorAll('[data-st]').forEach(b => b.onclick = async () => {
+      const d = new Date(), v = b.dataset.sv;
+      if (v === 'morning') { if (d.getHours() >= 7) d.setDate(d.getDate() + 1); d.setHours(7, 0, 0, 0); } else d.setTime(d.getTime() + ({ '1h':36e5, '1d':864e5, '7d':7 * 864e5 }[v]));
+      b.disabled = true; try { await setSnooze(P, targets[+b.dataset.st], d.getTime()); } catch {} draw(P);
+    });
+    bg.querySelectorAll('[data-sr]').forEach(b => b.onclick = async () => { b.disabled = true; try { await setSnooze(P, targets[+b.dataset.sr], 0); } catch {} draw(P); });
+  };
+  bg.innerHTML = '<div class="sheet"><p>Loading…</p></div>';
+  const P = S.push && S.push.prefs ? S.push : (S.push = await pushState());
+  draw(P);
+}
+
 // Every neighborhood post the home computer has seen (a year), alerts on or off. Search and filter.
 const AH_FILTERS = [['all', 'All'], ['safety', '🚨 Safety'], ['alerted', '🔔 Alerted'], ['official', '🚓 Police & city'], ['news', '📰 News'], ['alert', '⚠️ Weather'], ['text', '💬 Texts'], ['feed', '📣 Feeds']];
 function aroundHistHtml(row) {
@@ -867,7 +905,7 @@ function renderAround() {
     ${links.length ? `<div class="applinks">${links.map(l => `<a class="chip" href="${esc(l.url)}" ${l.app ? `data-app="${esc(l.app)}"` : ''} target="_blank" rel="noopener">🏘️ ${esc(l.name)} ↗</a>`).join('')}</div>` : ''}
     ${S.aSetup && isAdmin() ? aroundSetup(A) : ''}
     ${empty ? `<div class="note">${isAdmin() ? 'Tap ⚙ Set up to choose your area: weather and emergency alerts, local safety news, and any local feeds you like.' : 'An admin can set up local alerts and news here.'}</div>` : ''}
-    ${S.aSetup ? '' : aroundSnoozeHtml(S.push)}
+    ${S.aSetup || !S.push || !S.push.prefs || !S.push.prefs.around ? '' : `<div style="margin:0 0 8px">${snoozeLine(S.push, { kind:'around' }, 'neighborhood alerts')}</div>`}
     ${empty ? '' : `<div class="seg" style="margin:0 0 10px"><button data-atab="latest" class="${S.aTab !== 'history' ? 'on' : ''}">Latest</button><button data-atab="history" class="${S.aTab === 'history' ? 'on' : ''}">All history</button></div>`}
     ${S.aTab === 'history' && !empty ? aroundHistHtml(row) : `
     ${A.updated ? `<div class="note" style="margin:0 0 8px">Newest first · updated ${esc(ago(A.updated))} · refreshes every minute while open</div>` : ''}
@@ -886,7 +924,7 @@ function renderAround() {
   });
   const su = $('asetup'); if (su) su.onclick = () => { S.aSetup = !S.aSetup; S.aMsg = ''; render(); };
   if (S.aSetup) wireAroundSetup(A);
-  wireAroundSnooze(S.push, () => { if (S.view === 'around') render(); });
+  wireSnoozeLines(S.push, () => { if (S.view === 'around') render(); });
   document.querySelectorAll('[data-atab]').forEach(b => b.onclick = () => { S.aTab = b.dataset.atab; render(); if (S.aTab === 'history') loadAroundHist(); });
   document.querySelectorAll('[data-ahf]').forEach(b => b.onclick = () => { S.aHf = b.dataset.ahf; render(); });
   const hq = $('ahq'); if (hq) hq.oninput = () => { S.aHq = hq.value; clearTimeout(S.aHqT); S.aHqT = setTimeout(() => { const at = hq.selectionStart; render(); const n = $('ahq'); if (n) { n.focus(); n.setSelectionRange(at, at); } }, 250); };
@@ -1001,11 +1039,10 @@ function renderNotify() {
     body = `${paused ? `<div class="warn">⏸ Paused until ${fmtTime(P.prefs.pauseUntil)}${new Date(P.prefs.pauseUntil).toDateString() !== new Date().toDateString() ? ' ' + dayLabel(P.prefs.pauseUntil) : ''}. Nothing is sent to this phone until then.<div style="margin-top:8px"><button class="chip primary" id="presume">Resume now</button></div></div>`
       : `<div class="ctlrow"><button class="chip" data-pause="1">⏸ Pause 1 hour</button><button class="chip" data-pause="morning">⏸ Pause until 7 AM</button></div>`}
       <h2 class="sec">Send me</h2>
-      ${PUSH_KINDS.map(([k, t, sub]) => `<div class="setrow"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><button class="switch ${P.prefs[k] ? 'on' : ''}" data-pk="${k}" aria-label="${t}"></button></div>`).join('')}
-      ${P.prefs.around ? aroundSnoozeHtml(P) : ''}
+      ${PUSH_KINDS.map(([k, t, sub]) => `<div class="setrow"><span>${t}${sub ? `<small>${sub}</small>` : ''}${P.prefs[k] ? `<span class="snzin">${snoozeLine(P, { kind:k }, SNZ_NAME[k] + ' alerts')}</span>` : ''}</span><button class="switch ${P.prefs[k] ? 'on' : ''}" data-pk="${k}" aria-label="${t}"></button></div>`).join('')}
       <div class="note">Doorbell presses, people and animals arrive within seconds: the home computer checks the live picture while it records, using each camera's zones and sensitivity. Vehicles take a minute or two longer (it waits for the clip to tell parked from moving).</div>
       ${names.length ? `<h2 class="sec">From these cameras</h2>
-      ${names.map(n => `<div class="setrow"><span>${esc(n)}</span><button class="switch ${cams[n] === false ? '' : 'on'}" data-pcam="${esc(n)}" aria-label="${esc(n)}"></button></div>`).join('')}` : ''}
+      ${names.map(n => `<div class="setrow"><span>${esc(n)}${cams[n] === false ? '' : `<span class="snzin">${snoozeLine(P, { camera:n }, n)}</span>`}</span><button class="switch ${cams[n] === false ? '' : 'on'}" data-pcam="${esc(n)}" aria-label="${esc(n)}"></button></div>`).join('')}` : ''}
       <h2 class="sec">Quiet hours</h2>
       <div class="setrow"><span>Quiet hours<small>Only what you pick below gets through during these hours.</small></span><button class="switch ${Q.on ? 'on' : ''}" id="pqon" aria-label="Quiet hours"></button></div>
       ${Q.on ? `<div class="setrow"><span>From</span>${tsel('pqfrom', Q.from)}</div><div class="setrow"><span>To</span>${tsel('pqto', Q.to)}</div>
@@ -1041,7 +1078,7 @@ function renderNotify() {
     save({ pauseUntil:d.getTime() });
   });
   const res = $('presume'); if (res) res.onclick = () => save({ pauseUntil:0 });
-  wireAroundSnooze(P, () => { if (S.view === 'notify') renderNotify(); });
+  wireSnoozeLines(P, () => { if (S.view === 'notify') renderNotify(); });
   const Qn = () => ({ ...(P.prefs.quiet || {}) });
   const qon = $('pqon'); if (qon) qon.onclick = () => save({ quiet:{ ...Qn(), on:!Qn().on } });
   ['pqfrom', 'pqto'].forEach(id => { const s = $(id); if (s) s.onchange = () => save({ quiet:{ ...Qn(), [id === 'pqfrom' ? 'from' : 'to']:s.value } }); });
@@ -1751,7 +1788,8 @@ function paintAlertCard() {
   el.innerHTML = `<div class="acard"><div class="t">${esc(f.title)} · ${fmtTime(f.at)}</div>
     ${done ? '<button class="big-btn acplay" id="acplay">▶ Watch this recording from the start</button>'
       : '<div class="m">⏺ Still recording. It can be played here as soon as it ends.</div>'}
-    <div class="m"><a href="#" id="achist">Full history of this camera ↓</a> · <a href="#" id="acx">Dismiss</a></div></div>`;
+    <div class="m"><a href="#" id="achist">Full history of this camera ↓</a> · <a href="#" id="acsnz">🔕 Snooze</a> · <a href="#" id="acx">Dismiss</a></div></div>`;
+  $('acsnz').onclick = ev => { ev.preventDefault(); snoozeSheet({ kind:f.kind, camera:f.camera }); };
   if (done) $('acplay').onclick = () => { const p = partnersOf(e); openClip(e, p.length ? [e, ...p] : null); };
   $('achist').onclick = ev => { ev.preventDefault(); $('camhist').scrollIntoView({ behavior: 'smooth' }); };
   $('acx').onclick = ev => { ev.preventDefault(); S.focus = null; el.innerHTML = ''; el.dataset.key = ''; };
@@ -1774,8 +1812,9 @@ function paintStatusCard(el, f) {
     ${lines.map(l => `<div class="m">${l}</div>`).join('')}
     ${f.body ? `<div class="m">${esc(f.body)}</div>` : ''}
     ${now ? `<div class="m"><b>${now}</b></div>` : ''}
-    <div class="m"><a href="#" id="achist">Full history of this camera ↓</a> · <a href="#" id="acx">Dismiss</a></div></div>`;
+    <div class="m"><a href="#" id="achist">Full history of this camera ↓</a> · <a href="#" id="acsnz">🔕 Snooze</a> · <a href="#" id="acx">Dismiss</a></div></div>`;
   $('achist').onclick = ev => { ev.preventDefault(); $('camhist').scrollIntoView({ behavior: 'smooth' }); };
+  $('acsnz').onclick = ev => { ev.preventDefault(); snoozeSheet({ kind:'system' }); };
   $('acx').onclick = ev => { ev.preventDefault(); S.focus = null; el.innerHTML = ''; el.dataset.key = ''; };
 }
 function openLive(name) {
@@ -1820,17 +1859,19 @@ function renderAlerts() {
     const pic = a.thumb ? `<img class="thumb" alt="" loading="lazy" src="/thumb/${a.clip}.jpg" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ico',textContent:'${ALERT_ICON[a.kind] || '🔔'}'}))">`
       : `<div class="ico ${a.kind === 'doorbell' ? 'ring' : ''}">${ALERT_ICON[a.kind] || '🔔'}</div>`;
     const link = a.link && /^https:\/\//.test(a.link) ? `<a class="play" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer" data-stop="1">Read the post ↗</a>` : '';
-    const go_ = a.clip ? '<span class="play">▶ Play</span>' : a.camera ? '<span class="play">View camera</span>' : '';
+    const go_ = (a.clip ? '<span class="play">▶ Play</span>' : a.camera ? '<span class="play">View camera</span>' : '') + (SNZ_NAME[a.kind] ? `<span class="play" data-asz="${esc(a.id)}" style="margin-left:14px">🔕 Snooze</span>` : '');
     html += `<div class="ev" data-al="${esc(a.id)}">${pic}
       <div style="min-width:0"><div class="t">${esc(a.title || '')} <span class="tags">${tagsOf(a.labels ? [{ labels: a.labels }] : [])}</span></div><div class="m">${esc(a.body || '')}</div><div class="m">${go_}${link}</div></div>
       <div class="time">${fmtTime(a.at)}</div></div>`;
   }
-  $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec">Alert history</h2>
+  $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec"><span>Alert history</span><button class="chip" id="alset">⚙ Alert settings</button></h2>
     <div class="note" style="margin-top:0">Everything sent to your phones over the last 30 days. Tap an alert to open the recording, the camera or the post behind it.</div>
     ${L === null ? '<div class="empty">Loading…</div>' : html || '<div class="empty">Nothing yet. Alerts appear here as they are sent.</div>'}`;
   $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
   document.querySelectorAll('[data-stop]').forEach(x => x.onclick = ev => ev.stopPropagation());
   document.querySelectorAll('[data-al]').forEach(el => el.onclick = () => showAlert((S.alerts || []).find(a => a.id === el.dataset.al)));
+  $('alset').onclick = openNotify;
+  document.querySelectorAll('[data-asz]').forEach(x => x.onclick = ev => { ev.stopPropagation(); const a = (S.alerts || []).find(y => y.id === x.dataset.asz); if (a) snoozeSheet({ kind:a.kind, camera:a.kind === 'around' || a.kind === 'system' ? null : a.camera }); });
 }
 // The logo always leads home: closes any recording, menu or settings screen.
 function goHome() {
