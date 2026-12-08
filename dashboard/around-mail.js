@@ -122,7 +122,7 @@ function textOf(raw, depth) {
   if (ct.startsWith('text/plain')) return { text: decodeBody(body, h), plain: true };
   if (ct.startsWith('text/html')) {
     const html = decodeBody(body, h);
-    const links = [...html.matchAll(/href="(https:\/\/[^"]+)"/gi)].map(m => m[1].replace(/&amp;/g, '&'));
+    const links = [...html.matchAll(/<a\b[^>]*href="(https:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)].map(m => ({ url: m[1].replace(/&amp;/g, '&'), text: m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() }));
     return { text: html.replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|div|tr|h\d|li)>/gi, '\n').replace(/<[^>]+>/g, ' ')
       .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)), links };
   }
@@ -137,8 +137,15 @@ function parseMail(raw) {
   const t = textOf(raw);
   const lines = String(t.text || '').split(/\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l.length > 2 && !BOILER.test(l) && !/^https?:\/\/\S+$/.test(l));
   const body = lines.filter(l => l.toLowerCase() !== subject.toLowerCase()).join(' · ').slice(0, 400);
-  const urls = [...(t.links || []), ...String(t.text || '').match(/https:\/\/[^\s<>"')\]]+/g) || []];
-  const link = urls.find(u => /nextdoor\.com|ring\.com/i.test(u) && !/unsubscribe|settings|preferences|privacy|terms/i.test(u)) || null;
+  // The link to the post itself, so a tap opens that exact post in its app (or website): a post
+  // address first, then a "view post / reply" button, then any link to the app's site. Logo,
+  // settings and unsubscribe links are never used.
+  const cands = [...(t.links || []), ...(String(t.text || '').match(/https:\/\/[^\s<>"')\]]+/g) || []).map(url => ({ url, text: '' }))]
+    .filter(l => /nextdoor\.com|ring\.com/i.test(l.url) && !/unsub|settings|preferences|privacy|terms|help|download|app-?store|play\.google/i.test(l.url + ' ' + l.text));
+  const score = l => (/nextdoor\.com\/(p|post|news_feed\/\?post)[\/=]|neighbors\.ring\.com\/(n|post|event|alert)s?\//i.test(l.url) ? 4 : 0)
+    + (/view( the)? (post|alert)|read (more|the post)|see (the )?(post|more)|reply|comment|open in/i.test(l.text) ? 2 : 0) + (subject && l.text && subject.toLowerCase().includes(l.text.toLowerCase().slice(0, 30)) && l.text.length > 8 ? 2 : 0);
+  const best = cands.map((l, i) => ({ ...l, s: score(l), i })).sort((a, b) => b.s - a.s || a.i - b.i)[0];
+  const link = best ? best.url : null;
   return { tag: app ? app.tag : (from.replace(/<.*>/, '').replace(/"/g, '').trim().slice(0, 30) || 'Email'), title: subject.slice(0, 200) || body.slice(0, 120) || 'Neighborhood post',
     detail: body, link, time: Date.parse(h.date) || Date.now(), id: (h['message-id'] || '').slice(0, 200),
     // a weekly or daily round-up is reading, not news: it never buzzes phones

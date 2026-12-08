@@ -991,7 +991,8 @@ setInterval(async () => {
       if (!hit || (i.time && Date.now() - i.time > 6 * 36e5)) continue;
       if (!seenOnce('a|' + i.title) || !NOTE.aroundReady) continue;
       const icon = i.kind === 'alert' ? '⚠️ ' : '🚨 ';
-      notify('around', { title: icon + i.title.slice(0, 80), body: (i.detail || i.source || '').slice(0, 160), url: '/#/around', tag: 'alert' }, 'alert|' + i.title, 0, null, { link: i.link || null });
+      notify('around', { title: icon + i.title.slice(0, 80), body: (i.detail || i.source || '').slice(0, 160), url: '/#/around', tag: 'alert' }, 'alert|' + i.title, 0, null,
+        { link: i.link || null, info: { title: i.title.slice(0, 200), detail: (i.detail || '').slice(0, 400), tag: i.tag || null, source: i.source || null } });   // a tap opens this post, with one tap into its app
       try { around.markAlerted(i); } catch {}
     }
     NOTE.aroundReady = true;   // posts already there at start-up are not re-sent

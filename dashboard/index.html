@@ -820,7 +820,7 @@ setInterval(() => {
   loadAround().then(() => { if (S.view === 'around' && !S.aSetup && S.aTab !== 'history') render(); });
 }, 60e3);
 function wireAroundRow() { const r = $('aroundrow'); if (r) r.onclick = openAround; }
-function openAround() { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'around'; S.aSetup = false; S.aMsg = ''; S.aTab = S.aTab || 'latest'; window.scrollTo(0, 0); render();
+function openAround() { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'around'; S.aSetup = false; S.aMsg = ''; S.aFocus = null; S.aTab = S.aTab || 'latest'; window.scrollTo(0, 0); render();
   loadAround().then(() => { if (S.view === 'around') render(); });
   pushState().then(p => { S.push = p; if (S.view === 'around' && !S.aSetup) render(); }).catch(() => {});
   if (S.aTab === 'history') loadAroundHist(); }
@@ -899,6 +899,18 @@ function aroundHistHtml(row) {
     <div class="note" style="margin:0 0 8px">${list.length} post${list.length === 1 ? '' : 's'}${H.length ? ` · since ${esc(dayLabel(Math.min(...H.map(i => i.seen || i.time))))}` : ''}${list.length > 400 ? ' · showing the newest 400, search to narrow' : ''}</div>
     ${out || '<div class="empty">Nothing matches.</div>'}`;
 }
+// The post a tapped neighborhood alert was about, first and highlighted, with one tap into the
+// app it came from (its own link opens that exact post there, or its website).
+function aroundFocusCard() {
+  const f = S.aFocus; if (!f) return '';
+  const host = (() => { try { return new URL(f.link).hostname.replace(/^www\./, ''); } catch { return ''; } })();
+  const app = f.tag || (/nextdoor/i.test(host) ? 'Nextdoor' : /ring\.com/i.test(host) ? 'Ring Neighbors' : '');
+  return `<div class="arow neighbors" style="display:block;border-color:rgba(245,165,36,.6);margin-bottom:12px">
+    <span class="atag neighbors">${esc(app || 'From your alert')}</span><b style="display:block;margin:4px 0">${esc(f.title || '')}</b>
+    ${f.detail ? `<span style="display:block">${esc(f.detail)}</span>` : ''}<span style="display:block;opacity:.75;margin-top:4px">${f.at ? 'Alert ' + esc(ago(f.at)) : ''}</span>
+    ${f.link ? `<a class="chip primary" style="display:inline-block;margin-top:10px" href="${esc(f.link)}" target="_blank" rel="noopener noreferrer">Open this post${app ? ' in ' + esc(app) : ''} ↗</a>` : ''}
+    <button class="chip" id="afclose" style="margin:10px 0 0 6px">Close</button></div>`;
+}
 function renderAround() {
   const A = S.around || { items:[], feeds:[], located:false, weather:true, news:false };
   // A social-style feed: newest first from every source, each tagged with where it came from and
@@ -912,7 +924,7 @@ function renderAround() {
   // one short label per post: where it came from, in the household's own terms
   const tag = i => i.tag || ({ alert:'Weather', official:'Police', news:'News' })[i.kind] || (i.kind === 'text' ? viaText(i) : i.source || 'Feed');
   const site = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-  const row = i => { const inner = `<span class="i">${({ Quake:'🌐', Fire:'🔥' })[i.tag] || icon[i.kind] || '📰'}</span><div style="min-width:0"><span class="atag ${i.kind}">${esc(tag(i))}</span><b>${esc(i.title)}</b><span>${esc(i.source || '')}${i.time ? ' · ' + ago(i.time) : ''}${i.until ? ' · until ' + dayLabel(i.until) + ' ' + fmtTime(i.until) : ''}</span>${i.detail ? `<span style="display:block">${esc(i.detail)}</span>` : ''}${i.alerted ? '<span class="atag alert" style="display:table;margin-top:6px">🔔 Alerted phones</span>' : i.safety ? `<span class="atag text" style="display:table;margin-top:6px">🚨 ${esc(i.safety)}</span>` : ''}${i.link ? `<span class="open">${i.kind === 'news' ? 'Read the full story' : 'Open on ' + esc(site(i.link))} ↗</span>` : ''}</div>`;
+  const row = i => { const inner = `<span class="i">${({ Quake:'🌐', Fire:'🔥' })[i.tag] || icon[i.kind] || '📰'}</span><div style="min-width:0"><span class="atag ${i.kind}">${esc(tag(i))}</span><b>${esc(i.title)}</b><span>${esc(i.source || '')}${i.time ? ' · ' + ago(i.time) : ''}${i.until ? ' · until ' + dayLabel(i.until) + ' ' + fmtTime(i.until) : ''}</span>${i.detail ? `<span style="display:block">${esc(i.detail)}</span>` : ''}${i.alerted ? '<span class="atag alert" style="display:table;margin-top:6px">🔔 Alerted phones</span>' : i.safety ? `<span class="atag text" style="display:table;margin-top:6px">🚨 ${esc(i.safety)}</span>` : ''}${i.link ? `<span class="open">${i.kind === 'news' ? 'Read the full story' : i.kind === 'neighbors' && i.tag ? 'Open this post in ' + esc(i.tag) : 'Open on ' + esc(site(i.link))} ↗</span>` : ''}</div>`;
     return i.link ? `<a class="arow ${i.kind}" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<div class="arow ${i.kind}">${inner}</div>`; };
   const links = [...(A.links || [])]; if (NEIGHBORHOOD_URL && !links.some(l => l.url === NEIGHBORHOOD_URL)) links.unshift({ name:'Neighborhood', url:NEIGHBORHOOD_URL });
   const empty = !A.located && !A.feeds.length && !A.items.length;
@@ -923,6 +935,7 @@ function renderAround() {
     ${empty ? `<div class="note">${isAdmin() ? 'Tap ⚙ Set up to choose your area: weather and emergency alerts, local safety news, and any local feeds you like.' : 'An admin can set up local alerts and news here.'}</div>` : ''}
     ${S.aSetup || !S.push || !S.push.prefs || !S.push.prefs.around ? '' : `<div style="margin:0 0 8px">${snoozeLine(S.push, { kind:'around' }, 'neighborhood alerts')}</div>`}
     ${empty ? '' : `<div class="seg" style="margin:0 0 10px"><button data-atab="latest" class="${S.aTab !== 'history' ? 'on' : ''}">Latest</button><button data-atab="history" class="${S.aTab === 'history' ? 'on' : ''}">All history</button></div>`}
+    ${S.aTab !== 'history' ? aroundFocusCard() : ''}
     ${S.aTab === 'history' && !empty ? aroundHistHtml(row) : `
     ${A.updated ? `<div class="note" style="margin:0 0 8px">Newest first · updated ${esc(ago(A.updated))} · refreshes every minute while open</div>` : ''}
     ${A.items.length ? A.items.map(row).join('') : empty ? '' : `<div class="empty">All quiet nearby this past week: no police, CHP, fire, earthquake or severe weather reports around ${esc(A.town || 'your area')}. Nextdoor and Ring Neighbors posts appear here once their emails are set up (⚙ Set up).</div>`}`}
@@ -938,6 +951,7 @@ function renderAround() {
     document.addEventListener('visibilitychange', left, { once: true }); window.addEventListener('pagehide', left, { once: true });
     location.href = a.dataset.app;
   });
+  const afc = $('afclose'); if (afc) afc.onclick = () => { S.aFocus = null; render(); };
   const su = $('asetup'); if (su) su.onclick = () => { S.aSetup = !S.aSetup; S.aMsg = ''; render(); };
   if (S.aSetup) wireAroundSetup(A);
   wireSnoozeLines(S.push, () => { if (S.view === 'around') render(); });
@@ -2020,7 +2034,7 @@ async function showAlert(a) {
     if (e) { S.view = null; S.edit = false; render(); return openClip(e, partnersOf(e).length ? [e, ...partnersOf(e)] : null); }
   }
   if (a.camera) { S.view = null; S.edit = false; if (route() === a.camera) render(); else go(a.camera); return; }
-  if (a.kind === 'around') return openAround();
+  if (a.kind === 'around') { openAround(); if (a.link || (a.info && a.info.title)) { S.aTab = 'latest'; S.aFocus = { ...(a.info || {}), title: (a.info && a.info.title) || a.title, link: a.link, at: a.at }; render(); } return; }
   return openAlerts();
 }
 function renderAlerts() {

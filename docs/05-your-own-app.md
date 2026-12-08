@@ -103,7 +103,9 @@ The home computer fetches everything, so phones never contact these sites.
    The home computer checks that mailbox every 2 minutes, read-only (nothing is marked read, moved
    or deleted), fetches only those senders' emails from the last 14 days, and shows each one tagged
    with its app. Crime and danger posts buzz phones like any other local safety post; weekly
-   round-ups never do. The mailbox and password stay only on the home computer
+   round-ups never do. Tapping such an alert opens that post at the top of Around you with an
+   **Open this post in …** button: the email's own link to the post, which opens it in the app
+   (or on its website). The mailbox and password stay only on the home computer
    (`~/homecam/around-mail.json`); **Stop reading** removes them.
 7. Optional: forward local police or city alert texts from your phone (the steps are on the
    setup screen).
