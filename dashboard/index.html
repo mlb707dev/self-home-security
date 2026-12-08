@@ -2028,7 +2028,7 @@ function stopTalk() {
   const btn = $('talkbtn'); if (btn) { btn.classList.remove('on'); btn.textContent = '🎙 Hold for Talk'; }
   return was;
 }
-window.addEventListener('pagehide', () => { stopTalk(); try { localStorage.setItem('hcAway', String(Date.now())); } catch {} });
+window.addEventListener('pagehide', stopTalk);   // not a time away: the app reloads itself for updates while on screen
 document.addEventListener('visibilitychange', () => {
   // live view sleeps while the app is in the background (saves the camera battery) and comes back on return
   if (document.hidden) { S.hiddenAt = Date.now(); try { localStorage.setItem('hcAway', String(S.hiddenAt)); } catch {} stopTalk(); if (S.liveOn) { stopLiveStream(); S.liveOn = null; S.liveBg = true; } }
@@ -2123,7 +2123,7 @@ async function takePendingAlert(why) {
   else fetch('/api/tapped', { cache:'no-store' }).catch(() => {});   // clear the copy there too
   // Neither arrived (on iPhone the worker's tap handling doesn't always run): if an alert reached the
   // phones while the app was away, opening the app now is almost always that alert's tap, so open it.
-  if (!got && (why === 'late' || why === 'start')) try {
+  if (!got && (why === 'visible' || why === 'late' || why === 'start')) try {
     const away = +localStorage.getItem('hcAway') || 0;
     { const a = (await loadAlerts()).find(x => !x.held && x.kind !== 'test' && (away ? x.at > away && Date.now() - x.at < 15 * 60e3 : Date.now() - x.at < 3 * 60e3));   // no record of leaving yet: only a fresh alert
       if (a) { got = '/#/alert/' + a.id; how = 'newest'; } }
