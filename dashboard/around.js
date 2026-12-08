@@ -1,6 +1,8 @@
 // "Around you": local alerts and news in the app, from open sources only.
 //  - Weather and emergency alerts from the US National Weather Service (api.weather.gov).
 //  - Local safety news for the home's town (Google News search feed), optional.
+//  - Official police, fire and city alerts for the home's town from the public Nixle alert wire
+//    (local.nixle.com), which many US police departments post to.
 //  - Any RSS/Atom feeds the household adds (city, police department, school district, local paper).
 //  - Alert texts forwarded from a phone (for example local police/city text alerts), sent in by an
 //    iPhone Shortcut automation to /api/around/inbox. Kept 14 days in ~/homecam/around-inbox.json.
@@ -8,7 +10,8 @@
 //    (e.g. name://) so the button opens the installed app, already signed in, falling back to the
 //    website. Their posts have no public feed, so they are not copied in.
 // The home's location lives only in ~/homecam/around.json on the home computer, rounded to about 1 km.
-// Fetched by the home computer and cached for 10 minutes, so phones never contact these sites.
+// Fetched by the home computer, so phones never contact these sites. The feed is rebuilt every
+// minute; each source is asked no more often than its own interval (weather 1 min, others 5 min).
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -17,12 +20,20 @@ const DIR = process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam');
 const FILE = path.join(DIR, 'around.json');
 const INBOX = path.join(DIR, 'around-inbox.json');
 const UA = 'self-led-home-security-dashboard (personal home use)';
-const TTL = 10 * 60e3;
+const TTL = 60e3;
+const SRC_TTL = { weather: 60e3, news: 5 * 60e3, nixle: 5 * 60e3, feed: 5 * 60e3 };
+const srcCache = new Map();   // source key -> { at, items }: a source that fails keeps its last good posts
+async function source(key, ttl, fn) {
+  const c = srcCache.get(key);
+  if (c && Date.now() - c.at < ttl) return c.items;
+  try { const items = await fn(); srcCache.set(key, { at: Date.now(), items }); return items; }
+  catch (e) { if (c) return c.items; throw e; }
+}
 let cache = { at: 0, data: null }, pending = null, gen = 0;   // gen: bumped on every change, so an older fetch never overwrites it
 
 function readCfg() {
-  try { return { weather: true, news: true, feeds: [], links: [], ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; }
-  catch { return { weather: true, news: true, feeds: [], links: [] }; }
+  try { return { weather: true, news: true, nixle: true, feeds: [], links: [], ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; }
+  catch { return { weather: true, news: true, nixle: true, feeds: [], links: [] }; }
 }
 const okUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : null; } catch { return null; } };
 // An app link such as name:// (never a web, script or file address).
@@ -42,6 +53,7 @@ async function setConfig(input) {
   const cfg = {
     weather: input.weather !== false,
     news: input.news !== false,
+    nixle: input.nixle !== false,
     feeds: (Array.isArray(input.feeds) ? input.feeds : cur.feeds).slice(0, 10)
       .map(f => ({ name: String(f && f.name || '').replace(/[^\p{L}\p{N} .,'&()-]/gu, '').trim().slice(0, 40), url: okUrl(f && f.url) }))
       .filter(f => f.url).map(f => ({ ...f, name: f.name || new URL(f.url).hostname })),
@@ -65,10 +77,10 @@ async function setConfig(input) {
   if (input.clearLocation) { delete cfg.lat; delete cfg.lon; delete cfg.place; delete cfg.state; }
   fs.writeFileSync(FILE + '.tmp', JSON.stringify(cfg, null, 1), { mode: 0o600 });
   fs.renameSync(FILE + '.tmp', FILE);
-  cache = { at: 0, data: null }; gen++;
+  cache = { at: 0, data: null }; srcCache.clear(); gen++;
   return publicCfg(cfg);
 }
-const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, feeds: c.feeds, links: (c.links || []).map(l => ({ ...l, app: okApp(l.app) || undefined })), texts: readInbox().length });
+const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, nixle: c.nixle !== false, feeds: c.feeds, links: (c.links || []).map(l => ({ ...l, app: okApp(l.app) || undefined })), texts: readInbox().length });
 
 // ---- forwarded alert texts ----
 function readInbox() { try { return JSON.parse(fs.readFileSync(INBOX, 'utf8')); } catch { return []; } }
@@ -113,39 +125,63 @@ function parseFeed(xml, source, kind) {
   return out;
 }
 
+// Public Nixle alert wire for a town: each post has the agency, a relative time ("3 hours ago",
+// "5 months, 2 weeks ago"), its headline and a nixle.us link with the full alert.
+const UNIT = { minute: 6e4, hour: 36e5, day: 864e5, week: 6048e5, month: 2592e6, year: 31536e6 };
+function parseNixle(html) {
+  const out = [];
+  for (const b of (html.match(/<li id="pub_\d+"[^>]*>[\s\S]*?<\/li>/g) || []).slice(0, 30)) {
+    const agency = strip((/<h2[^>]*>([\s\S]*?)<\/h2>/.exec(b) || [])[1]);
+    const when = strip((/<p class="time">([\s\S]*?)<\/p>/.exec(b) || [])[1]);
+    const body = (/<p>([\s\S]*?)<\/p>/.exec(b) || [])[1] || '';
+    const link = okUrl(((/href="(https:\/\/nixle\.us\/[\w]+)"/.exec(body) || /href="(https:\/\/nixle\.us\/[\w]+)"/.exec(b)) || [])[1]);
+    const title = strip(body.replace(/<a[^>]*>More[\s\S]*?<\/a>/i, ''));
+    const level = strip((/class="priority (\w+)"/.exec(b) || [])[1]);
+    let ago = 0; for (const m of when.matchAll(/(\d+)\s+(minute|hour|day|week|month|year)s?/g)) ago += +m[1] * UNIT[m[2]];
+    if (!title || !link || !ago && !/just now|second/i.test(when)) continue;
+    out.push({ kind: 'official', title: title.slice(0, 200), link, source: agency || 'Local agency', level, time: Date.now() - ago });
+  }
+  return out;
+}
+
 async function build() {
   const cfg = readCfg(), items = [], errors = [];
   const jobs = [];
-  if (cfg.lat != null && cfg.weather) jobs.push((async () => {
+  if (cfg.lat != null && cfg.weather) jobs.push(source('weather', SRC_TTL.weather, async () => {
     const j = await (await get(`https://api.weather.gov/alerts/active?point=${cfg.lat},${cfg.lon}`, 'application/geo+json')).json();
+    const out = [];
     for (const f of (j.features || []).slice(0, 20)) {
       const p = f.properties || {};
-      items.push({ kind: 'alert', title: String(p.headline || p.event || 'Weather alert').slice(0, 200), detail: (d => d.length > 140 ? d.slice(0, 140).replace(/[;,]?\s*\S*$/, '') + '…' : d)(String(p.areaDesc || '')),
+      out.push({ kind: 'alert', title: String(p.headline || p.event || 'Weather alert').slice(0, 200), detail: (d => d.length > 140 ? d.slice(0, 140).replace(/[;,]?\s*\S*$/, '') + '…' : d)(String(p.areaDesc || '')),
         severity: p.severity || '', link: okUrl(p['@id'] || f.id) || 'https://alerts.weather.gov/', source: 'National Weather Service',
         time: Date.parse(p.sent || p.effective) || null, until: Date.parse(p.ends || p.expires) || null });
     }
-  })().catch(e => errors.push('alerts: ' + e.message)));
-  if (cfg.place && cfg.news) jobs.push((async () => {
+    return out;
+  }).then(x => items.push(...x)).catch(e => errors.push('alerts: ' + e.message)));
+  if (cfg.place && cfg.news) jobs.push(source('news', SRC_TTL.news, async () => {
     const q = `"${cfg.place}" ${cfg.state || ''} (police OR crime OR fire OR theft OR "road closure" OR emergency) when:7d`;
     const xml = await (await get('https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=' + encodeURIComponent(q), 'application/rss+xml')).text();
-    items.push(...parseFeed(xml, 'Local news', 'news').slice(0, 25));
-  })().catch(e => errors.push('news: ' + e.message)));
-  for (const f of cfg.feeds) jobs.push((async () => {
+    return parseFeed(xml, 'Local news', 'news').slice(0, 25);
+  }).then(x => items.push(...x)).catch(e => errors.push('news: ' + e.message)));
+  if (cfg.place && cfg.state && cfg.nixle !== false && /^[A-Za-z]{2}$/.test(cfg.state)) jobs.push(source('nixle', SRC_TTL.nixle, async () => {
+    const slug = cfg.place.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const html = await (await get(`https://local.nixle.com/city/${cfg.state.toLowerCase()}/${slug}/`, 'text/html')).text();
+    return parseNixle(html.slice(0, 3e6));
+  }).then(x => items.push(...x)).catch(e => errors.push('police and city alerts: ' + e.message)));
+  for (const f of cfg.feeds) jobs.push(source('feed|' + f.url, SRC_TTL.feed, async () => {
     const xml = await (await get(f.url, 'application/rss+xml, application/atom+xml, application/xml, text/xml')).text();
-    items.push(...parseFeed(xml.slice(0, 3e6), f.name, 'feed').slice(0, 15));
-  })().catch(e => errors.push(f.name + ': ' + e.message)));
+    return parseFeed(xml.slice(0, 3e6), f.name, 'feed').slice(0, 15);
+  }).then(x => items.push(...x)).catch(e => errors.push(f.name + ': ' + e.message)));
   await Promise.all(jobs);
   items.push(...textItems());
-  const weekAgo = Date.now() - 7 * 864e5;
+  // Newest first, like a social feed. Official alerts are rare, so they stay for 30 days; the rest a week.
+  const weekAgo = Date.now() - 7 * 864e5, monthAgo = Date.now() - 30 * 864e5;
   const seen = new Set();
-  const list = items.filter(i => (i.kind === 'alert' || !i.time || i.time > weekAgo) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
-    .sort((a, b) => (urgent(b) - urgent(a)) || ((b.time || 0) - (a.time || 0)))
-    .slice(0, 60);
+  const list = items.filter(i => (i.kind === 'alert' || !i.time || i.time > (i.kind === 'official' ? monthAgo : weekAgo)) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
+    .sort((a, b) => (b.time || 0) - (a.time || 0))
+    .slice(0, 80);
   return { ...publicCfg(cfg), items: list, errors, updated: Date.now() };
 }
-
-// Active weather alerts and texts from the last 24 hours go first.
-const urgent = i => i.kind === 'alert' || (i.kind === 'text' && Date.now() - i.time < 864e5) ? 1 : 0;
 
 async function feed(force) {
   if (!force && cache.data && Date.now() - cache.at < TTL) return cache.data;
@@ -168,4 +204,4 @@ function safety(i) {
   return m ? m[0].toLowerCase() : null;
 }
 
-module.exports = { feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed, safety };
+module.exports = { feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed, parseNixle, safety };

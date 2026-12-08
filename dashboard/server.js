@@ -871,13 +871,14 @@ setInterval(() => {
 }, 15000);
 // Local alerts: weather warnings, plus any local post about crime, suspicious activity or danger
 // (see around.safety). Pet posts and everyday news stay in the Around screen without a buzz.
+// Runs every minute, which also keeps the feed fresh so phones open it instantly.
 setInterval(async () => {
-  if (!push.count()) return;
   try {
     const d = await around.feed();
+    if (!push.count()) { NOTE.aroundReady = true; return; }
     for (const i of d.items) {
       if (i.kind === 'text') continue;   // texts alert the moment they arrive (see /api/around/inbox)
-      const hit = i.kind === 'alert' ? 'weather' : around.safety(i);
+      const hit = i.kind === 'alert' ? 'weather' : i.kind === 'official' && i.level === 'alert' ? 'official' : around.safety(i);
       if (!hit || (i.time && Date.now() - i.time > 6 * 36e5)) continue;
       if (!seenOnce('a|' + i.title) || !NOTE.aroundReady) continue;
       const icon = i.kind === 'alert' ? '⚠️ ' : '🚨 ';
@@ -885,4 +886,4 @@ setInterval(async () => {
     }
     NOTE.aroundReady = true;   // posts already there at start-up are not re-sent
   } catch {}
-}, 5 * 60e3);
+}, 60e3);
