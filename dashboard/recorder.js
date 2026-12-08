@@ -28,6 +28,11 @@ fs.mkdirSync(WORK, { recursive: true, mode: 0o700 });
 // Leftovers from a crash or restart are incomplete: remove them.
 for (const n of fs.readdirSync(WORK)) fs.rmSync(path.join(WORK, n), { force: true });
 
+// How long a finished recording plays, read from the file itself (null if it can't be read).
+const lengthOf = (ffmpeg, file) => new Promise(res => execFile(ffmpeg, ['-hide_banner', '-i', file], { timeout: 20e3 }, (e, out, err) => {
+  const m = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(err || ''));
+  res(m ? ((+m[1] * 60 + +m[2]) * 60 + +m[3]) * 1000 : null);
+}));
 const run = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { timeout: 60e3 }, e => e ? rej(e) : res()));
 
 function wants(name) {
@@ -90,7 +95,7 @@ setInterval(() => {
     if (!rec.firstData && Date.now() - rec.trigger > 60e3) { rec.stopping = true; try { rec.proc.kill('SIGKILL'); } catch {} continue; }   // camera never woke
     // the "after" time counts from real video too: the camera's wake-up doesn't eat into it
     const minEnd = rec.firstData ? rec.firstData + afterSecs(rec.name, rec.kind === 'ding') * 1000 : Infinity;
-    if (!rec.motion && Date.now() > rec.until && Date.now() > minEnd) { rec.stopping = true; try { rec.proc.stdin.write('q'); } catch {} setTimeout(() => { try { rec.proc.kill('SIGKILL'); } catch {} }, 10e3); }
+    if (!rec.motion && Date.now() > rec.until && Date.now() > minEnd) { rec.stopping = true; try { rec.stopAt = Date.now(); rec.proc.stdin.write('q'); } catch {} setTimeout(() => { try { rec.proc.kill('SIGKILL'); } catch {} }, 10e3); }
   }
 }, 1000);
 
@@ -114,11 +119,17 @@ async function finish(rec) {
   active.delete(rec.id);
   let size = 0; try { size = fs.statSync(rec.file).size; } catch {}
   if (size < MIN_BYTES) { fs.rmSync(rec.file, { force: true }); if (rec.err) lastError = `${rec.name}: ${rec.err.trim().slice(0, 160)}`; return; }
-  const start = rec.firstData || rec.trigger;
+  // The clip starts at its first real frame: the end of the recording minus its length. The
+  // file only grows once ffmpeg has the camera's sound and picture settled, which on some
+  // cameras is 2-3 seconds after the first frame arrived, so that moment is only a fallback.
+  const end = rec.stopAt || Date.now(), len = await lengthOf(rec.ffmpeg, rec.file);
+  let start = rec.firstData || rec.trigger;
+  if (len) start = Math.min(start, Math.max(rec.trigger - 10e3, Math.round(end - len)));
+  console.log(new Date().toISOString(), 'recorded', rec.name, rec.kind, `video from +${((start - rec.trigger) / 1000).toFixed(1)}s`, rec.source ? 'linked' : '');
   const clipId = String(start) + String(Math.floor(Math.random() * 900) + 100);   // numeric, like the maker's clip ids
   const thumb = rec.file.replace(/\.mp4$/, '.jpg');
   try { await run(rec.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-ss', '1.5', '-i', rec.file, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '5', '-y', thumb]); } catch {}
-  const dur = Math.max(1000, Date.now() - start);
+  const dur = Math.max(1000, len || end - start);
   onClip(clipId, { camera: rec.name, start, dur, kind: rec.kind === 'ding' ? 'ding' : rec.kind === 'linked' ? 'on_demand_link' : 'motion', labels: {}, at: Date.now(), own: true }, rec.file, fs.existsSync(thumb) ? thumb : null);
   made++; lastClip = Date.now(); lastError = null;
 }

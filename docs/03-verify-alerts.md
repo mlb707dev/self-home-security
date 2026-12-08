@@ -75,6 +75,11 @@ record whenever this one sees something (a doorbell and the driveway, two sides 
 work both ways. A recording then opens with a tab per linked camera, and when one ends, the linked
 camera's recording of the same moment plays next by itself. Other cameras that happened to see
 something in the same minute stay separate events.
+Linked cameras start waking the moment the first camera reports motion, all at once. A cloud or
+battery camera woken on demand sends its first picture about 3 seconds later (the maker's own
+linked recordings show the same gap); only a camera that streams all the time can do better.
+Each recording's start time is its first real frame, and the dashboard log has a `recorded ...
+video from +N.Ns` line per recording showing how long that camera took.
 Holding the picture plays at 2× while held (the speed button shows 2× meanwhile), a double tap on the left or right side skips 10 seconds
 back or forward, and a double tap in the middle zooms in there (again to zoom back out).
 An update installed while you watch waits until you close the recording.
