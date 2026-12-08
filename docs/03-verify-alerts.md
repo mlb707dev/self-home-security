@@ -42,8 +42,10 @@ off in the maker's app. The app also sends a "missed recordings" alert when that
 
 ## What a tapped alert opens
 
-- **Doorbell, person, vehicle, animal or motion** (within the hour): that camera, live, with a
-  card above its history holding that alert's recording. Later, the recording plays instead.
+- **Doorbell, person, vehicle, animal or motion**: the recording of that exact event plays from
+  its start, however long ago the alert came, over that camera's page (closing it leaves a card
+  to watch it again). If the camera is still recording it, the camera shows live meanwhile and
+  the recording opens by itself as soon as it is ready. The same happens from Alert history.
 - **Camera down, back up or low battery**: that camera's page, with a card saying since when,
   why (battery flat, unreachable, not answering), its battery, its last recording, and how it is
   right now. A camera counts as down after 5 minutes unreachable.

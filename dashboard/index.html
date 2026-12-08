@@ -642,7 +642,7 @@ function renderCam(name) {
   wire(); paintAlertCard();
   { const h = document.querySelector('.hero'); if (h) zoomable(h, h, () => h.querySelector('video, img'), name, { doubleTap:true }); }
   // Live starts by itself when a camera is opened (unless it was stopped on this visit).
-  if (d.id && d.online !== false && S.liveOff !== name) setTimeout(() => { if (route() === name) startLive(d.id); }, 0);
+  if (d.id && d.online !== false && S.liveOff !== name && !(S.focus && S.focus.play && S.focus.camera === name)) setTimeout(() => { if (route() === name) startLive(d.id); }, 0);
 }
 function sirenSlot(name) {
   const s = sirenFor(name); if (!s) return '';
@@ -1859,6 +1859,8 @@ async function openAlerts() { stopLiveStream(); S.liveOn = null; S.edit = false;
 // the start (with any linked cameras). The camera's full history stays right below.
 function focusEvent() {
   const f = S.focus; if (!f) return null;
+  const all = (S.events && S.events.events) || [];
+  if (f.clip) { const x = all.find(e => e.clip === f.clip); if (x) return x; }
   let best = null, gap = Infinity;
   for (const e of (S.events && S.events.events) || []) {
     if (e.camera !== f.camera || !e.clip || e.start > f.at + 120e3 || e.start < f.at - 6 * 60e3) continue;
@@ -1869,16 +1871,19 @@ function focusEvent() {
 function paintAlertCard() {
   const el = $('alertcard'); if (!el) return;
   const f = S.focus;
-  if (!f || f.camera !== route() || Date.now() - f.at > (f.kind === 'system' ? 24 * 36e5 : 60 * 60e3)) { el.innerHTML = ''; return; }
+  if (!f || f.camera !== route() || Date.now() - f.at > 24 * 36e5) { el.innerHTML = ''; return; }
   if (f.kind === 'system') return paintStatusCard(el, f);
   const e = focusEvent(), done = e && e.end && e.end > e.start;
+  if (done && f.auto && !document.querySelector('.sheetbg, .bigview')) {   // open the alert's recording once, by itself
+    f.auto = false; const p = partnersOf(e); setTimeout(() => { if (S.focus === f && route() === f.camera) openClip(e, p.length ? [e, ...p] : null); }, 0);
+  }
   const key = f.at + '|' + (e ? e.clip + (done ? 'd' : '') : Date.now() - f.at > 5 * 60e3 ? 'none' : '');
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   el.innerHTML = `<div class="acard"><div class="t">${esc(f.title)} · ${fmtTime(f.at)}</div>
     ${done ? '<button class="big-btn acplay" id="acplay">▶ Watch this recording from the start</button>'
       : !e && Date.now() - f.at > 5 * 60e3 ? '<div class="m">No recording of this alert reached the app. The camera\'s history below has everything it did record.</div>'
-      : '<div class="m">⏺ Still recording. It can be played here as soon as it ends.</div>'}
+      : '<div class="m">⏺ Still recording. It opens here by itself as soon as it ends; live view shows the camera meanwhile.</div>'}
     <div class="m"><a href="#" id="achist">Full history of this camera ↓</a> · <a href="#" id="acsnz">🔕 Snooze</a> · <a href="#" id="acx">Dismiss</a></div></div>`;
   $('acsnz').onclick = ev => { ev.preventDefault(); snoozeSheet({ kind:f.kind, camera:f.camera }); };
   if (done) $('acplay').onclick = () => { const p = partnersOf(e); openClip(e, p.length ? [e, ...p] : null); };
@@ -1919,11 +1924,18 @@ function openLive(name) {
 async function showAlert(a) {
   if (!a) return openAlerts();
   closeMenu(true); document.querySelectorAll('.sheetbg').forEach(x => x.remove());
-  if (a.camera && ALERT_ICON[a.kind] && a.kind !== 'around' && a.kind !== 'test' && Date.now() - a.at < 60 * 60e3) {
-    S.focus = { camera: a.camera, at: a.at, title: a.title || '', kind: a.kind };
-    if (!(S.devices || []).length) await load();
-    S.liveVia = 'alert';
-    return openLive(a.camera);
+  // A camera alert opens what was recorded then, whenever it is tapped: the alert's own recording
+  // plays from its start over that camera's page. If it is still being recorded, the camera shows
+  // live meanwhile and the recording opens by itself once it is ready.
+  if (a.camera && ALERT_ICON[a.kind] && a.kind !== 'around' && a.kind !== 'test' && a.kind !== 'system') {
+    S.focus = { camera: a.camera, at: a.at, title: a.title || '', kind: a.kind, clip: a.clip || null, auto: true };
+    if (!(S.devices || []).length || !S.events) await load();
+    const e = focusEvent();
+    if (!(e && e.end && e.end > e.start)) { S.liveVia = 'alert'; return openLive(a.camera); }
+    S.focus.play = true;   // the recording is ready: no live view underneath it
+    S.view = null; S.edit = false; window.scrollTo(0, 0);
+    if (route() === a.camera) render(); else go(a.camera);
+    return;
   }
   if (a.camera && a.kind === 'system') {   // camera down, back up, battery: what happened, on its page
     S.focus = { camera: a.camera, at: a.at, title: a.title || '', body: a.body || '', kind: 'system', info: a.info || {} };
