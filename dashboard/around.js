@@ -8,7 +8,8 @@
 //    iPhone Shortcut automation to /api/around/inbox. Kept 14 days in ~/homecam/around-inbox.json.
 //  - Links to the neighborhood apps the household uses. A link can name the app's own address
 //    (e.g. name://) so the button opens the installed app, already signed in, falling back to the
-//    website. Their posts have no public feed, so they are not copied in.
+//    website.
+//  - Nextdoor and Ring Neighbors posts from their emails, read from a mailbox (see around-mail.js).
 // The home's location lives only in ~/homecam/around.json on the home computer, rounded to about 1 km.
 // Fetched by the home computer, so phones never contact these sites. The feed is rebuilt every
 // minute; each source is asked no more often than its own interval (weather 1 min, others 5 min).
@@ -19,6 +20,7 @@ const path = require('path');
 const DIR = process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam');
 const FILE = path.join(DIR, 'around.json');
 const INBOX = path.join(DIR, 'around-inbox.json');
+const mail = require('./around-mail');   // Nextdoor / Ring Neighbors emails (see around-mail.js)
 const HIST = path.join(DIR, 'around-history.json');   // every post ever seen, kept a year
 const UA = 'self-led-home-security-dashboard (personal home use)';
 const TTL = 60e3;
@@ -33,7 +35,7 @@ async function source(key, ttl, fn) {
 let cache = { at: 0, data: null }, pending = null, gen = 0;   // gen: bumped on every change, so an older fetch never overwrites it
 
 function readCfg() {
-  const D = { weather: true, news: false, nixle: true, chp: true, quakes: true, fires: true, feeds: [], links: [] };
+  const D = { weather: true, news: false, nixle: true, chp: true, quakes: true, fires: true, neighbors: true, feeds: [], links: [] };
   try { return { ...D, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; }
   catch { return D; }
 }
@@ -74,6 +76,7 @@ async function setConfig(input) {
     chp: input.chp !== false,
     quakes: input.quakes !== false,
     fires: input.fires !== false,
+    neighbors: input.neighbors !== false,
     feeds: (Array.isArray(input.feeds) ? input.feeds : cur.feeds).slice(0, 10)
       .map(f => ({ name: String(f && f.name || '').replace(/[^\p{L}\p{N} .,'&()-]/gu, '').trim().slice(0, 40), url: okUrl(f && f.url) }))
       .filter(f => f.url).map(f => ({ ...f, name: f.name || new URL(f.url).hostname })),
@@ -102,7 +105,7 @@ async function setConfig(input) {
   cache = { at: 0, data: null }; srcCache.clear(); gen++;
   return publicCfg(cfg);
 }
-const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, nixle: c.nixle !== false, chp: c.chp !== false, quakes: c.quakes !== false, fires: c.fires !== false, localTerms: c.localTerms || [], town: townWord(c.place) || null, feeds: c.feeds, links: (c.links || []).map(l => ({ ...l, app: okApp(l.app) || undefined })), texts: readInbox().length });
+const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, nixle: c.nixle !== false, chp: c.chp !== false, quakes: c.quakes !== false, fires: c.fires !== false, neighbors: c.neighbors !== false, localTerms: c.localTerms || [], town: townWord(c.place) || null, feeds: c.feeds, links: (c.links || []).map(l => ({ ...l, app: okApp(l.app) || undefined })), texts: readInbox().length });
 
 // ---- forwarded alert texts ----
 function readInbox() { try { return JSON.parse(fs.readFileSync(INBOX, 'utf8')); } catch { return []; } }
@@ -257,6 +260,7 @@ async function build() {
   }).then(x => items.push(...x)).catch(e => errors.push(f.name + ': ' + e.message)));
   await Promise.all(jobs);
   items.push(...textItems());
+  if (cfg.neighbors !== false) items.push(...mail.items());
   // Newest first, like a social feed, and only very local. Official alerts are rare, so they stay
   // for 30 days; news two weeks; the rest a week.
   const weekAgo = Date.now() - 7 * 864e5, twoWeeks = Date.now() - 14 * 864e5, monthAgo = Date.now() - 30 * 864e5;
@@ -308,7 +312,7 @@ function remember(items) {
 function markAlerted(i) { const h = readHist(), k = hkey(i), x = h.find(y => hkey(y) === k); if (x && !x.alerted) { x.alerted = Date.now(); saveHist(); } }
 // Same rules as the feed: only very local, and nothing from a source that is now switched off
 // (posts saved while news was on stay in the file, but stop showing once news is off).
-const history = () => { const c = readCfg(), terms = localTerms(c), off = { news: !c.news, alert: c.weather === false, official: c.nixle === false };
+const history = () => { const c = readCfg(), terms = localTerms(c), off = { news: !c.news, alert: c.weather === false, official: c.nixle === false, neighbors: c.neighbors === false };
   return readHist().filter(i => !off[i.kind] && isLocal(i, terms)); };
 
 // Which local posts are worth a phone alert: crime, suspicious activity and danger, any hour.

@@ -883,7 +883,7 @@ async function snoozeSheet(o, after) {
 }
 
 // Every neighborhood post the home computer has seen (a year), alerts on or off. Search and filter.
-const AH_FILTERS = [['all', 'All'], ['safety', '🚨 Safety'], ['alerted', '🔔 Alerted'], ['official', '🚓 Police & emergency'], ['news', '📰 News'], ['alert', '⚠️ Weather'], ['text', '💬 Texts'], ['feed', '📣 Feeds']];
+const AH_FILTERS = [['all', 'All'], ['safety', '🚨 Safety'], ['alerted', '🔔 Alerted'], ['official', '🚓 Police & emergency'], ['news', '📰 News'], ['alert', '⚠️ Weather'], ['neighbors', '🏘️ Nextdoor & Ring'], ['text', '💬 Texts'], ['feed', '📣 Feeds']];
 function aroundHistHtml(row) {
   const H = S.aHist; if (!H) return '<div class="empty">Loading history…</div>';
   const f = S.aHf || 'all', q = (S.aHq || '').trim().toLowerCase();
@@ -903,7 +903,7 @@ function renderAround() {
   const A = S.around || { items:[], feeds:[], located:false, weather:true, news:false };
   // A social-style feed: newest first from every source, each tagged with where it came from and
   // linking to the original post to read more or join in there.
-  const icon = { alert:'⚠️', news:'📰', feed:'📣', text:'💬', official:'🚓' };
+  const icon = { alert:'⚠️', news:'📰', feed:'📣', text:'💬', official:'🚓', neighbors:'🏘️' };
   // the platform it came through (Nixle, Google News, a text…) next to who posted it
   // a forwarded text names its app when it mentions one of this home's neighborhood app buttons
   const viaText = i => { const t = `${i.title} ${i.detail || ''} ${i.source || ''}`;
@@ -925,8 +925,8 @@ function renderAround() {
     ${empty ? '' : `<div class="seg" style="margin:0 0 10px"><button data-atab="latest" class="${S.aTab !== 'history' ? 'on' : ''}">Latest</button><button data-atab="history" class="${S.aTab === 'history' ? 'on' : ''}">All history</button></div>`}
     ${S.aTab === 'history' && !empty ? aroundHistHtml(row) : `
     ${A.updated ? `<div class="note" style="margin:0 0 8px">Newest first · updated ${esc(ago(A.updated))} · refreshes every minute while open</div>` : ''}
-    ${A.items.length ? A.items.map(row).join('') : empty ? '' : `<div class="empty">All quiet nearby this past week: no police, CHP, fire, earthquake or severe weather reports around ${esc(A.town || 'your area')}. Neighbors' posts live in the apps above.</div>`}`}
-    <div class="note">Only very local: news and police posts show when they name ${A.town ? esc(A.town) : 'your town'}${(A.localTerms || []).length ? ' or your local words' : ''}. Sources: severe US National Weather Service alerts for your spot, police and city alerts posted to Nixle${A.chp !== false && /^ca$/i.test(A.state || '') ? ', CHP incidents within about 4 km, CAL FIRE wildfires' : ''}${A.quakes !== false ? ', USGS earthquakes' : ''}${A.news ? ', news about your town' : ''}${(A.feeds || []).length ? ', the feeds you add' : ''} and alert texts forwarded from your phones. Tap a post to open the original. Posts inside neighborhood apps stay in those apps (they don't offer a feed); the buttons at the top open those apps, already signed in. Your location stays on the home computer, rounded to about 1 km.</div>`;
+    ${A.items.length ? A.items.map(row).join('') : empty ? '' : `<div class="empty">All quiet nearby this past week: no police, CHP, fire, earthquake or severe weather reports around ${esc(A.town || 'your area')}. Nextdoor and Ring Neighbors posts appear here once their emails are set up (⚙ Set up).</div>`}`}
+    <div class="note">Only very local: news and police posts show when they name ${A.town ? esc(A.town) : 'your town'}${(A.localTerms || []).length ? ' or your local words' : ''}. Sources: severe US National Weather Service alerts for your spot, police and city alerts posted to Nixle${A.chp !== false && /^ca$/i.test(A.state || '') ? ', CHP incidents within about 4 km, CAL FIRE wildfires' : ''}${A.quakes !== false ? ', USGS earthquakes' : ''}${A.news ? ', news about your town' : ''}${(A.feeds || []).length ? ', the feeds you add' : ''} and alert texts forwarded from your phones. Tap a post to open the original. Nextdoor and Ring Neighbors posts come in from their emails once set up (⚙ Set up); the buttons at the top open those apps, already signed in. Your location stays on the home computer, rounded to about 1 km.</div>`;
   $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
   // Neighborhood buttons open the installed app (signed in); if it doesn't open, a link to the
   // website appears (a tap is needed: phones block pages opened by a timer).
@@ -944,6 +944,38 @@ function renderAround() {
   document.querySelectorAll('[data-atab]').forEach(b => b.onclick = () => { S.aTab = b.dataset.atab; render(); if (S.aTab === 'history') loadAroundHist(); });
   document.querySelectorAll('[data-ahf]').forEach(b => b.onclick = () => { S.aHf = b.dataset.ahf; render(); });
   const hq = $('ahq'); if (hq) hq.oninput = () => { S.aHq = hq.value; clearTimeout(S.aHqT); S.aHqT = setTimeout(() => { const at = hq.selectionStart; render(); const n = $('ahq'); if (n) { n.focus(); n.setSelectionRange(at, at); } }, 250); };
+}
+// Neighborhood apps by email: the home computer reads a mailbox for their emails (read-only).
+function mailSetup(A) {
+  const M = S.aMail;
+  if (!M) { loadMail(); return '<div class="note" style="margin-top:0">Loading…</div>'; }
+  const when = M.lastCheck ? ago(M.lastCheck) : 'not yet';
+  return `<div class="setrow"><span>🏘️ Posts from Nextdoor and Ring Neighbors<small>From their emails. Break-ins, theft, suspicious activity and danger buzz phones; weekly round-ups never do.</small></span><button class="switch ${A.neighbors !== false ? 'on' : ''}" data-asw="neighbors" aria-label="Nextdoor and Ring Neighbors"></button></div>
+    ${M.configured ? `<div class="note" style="margin-top:0">Reading <b>${esc(M.user)}</b> · checked ${esc(when)} · ${M.found} post${M.found === 1 ? '' : 's'} in the last 14 days${M.lastError ? ` · <span style="color:#ffb4b4">${esc(M.lastError)}</span>` : M.lastCheck ? ' · ✅ connected' : ''}</div>
+      <div class="ctlrow" style="flex-wrap:wrap"><button class="chip" id="amcheck">Check now</button><button class="chip" id="amchange">Change mailbox</button><button class="chip" id="amoff" style="color:#ffb4b4">Stop reading</button></div>` : ''}
+    ${!M.configured || S.aMailEdit ? `<div class="note" style="margin-top:0">Neither app has a public feed, but both send email. Once:
+      <ol style="margin:8px 0 0 18px;padding:0">
+        <li>Make a separate mailbox for this, e.g. a new Gmail (safer than your own: this computer then never holds your personal email password). Turn on 2-step verification and create an <b>app password</b> (Google Account → Security → App passwords).</li>
+        <li>In <b>Nextdoor</b>: Settings → Notifications → Email: keep <b>Urgent alerts</b> on and turn on <b>Crime &amp; safety</b> posts. In the <b>Ring</b> app: Neighbors → ⚙ → Email notification settings: <b>Weekly</b> (Ring sends only a weekly summary by email; single posts stay in its app).</li>
+        <li>In your own email, add a filter that forwards mail from <b>nextdoor.com</b> and <b>ring.com</b> to the new mailbox (or sign up to both apps with it).</li>
+        <li>Enter the mailbox and its app password here. It is kept only on the home computer and is never shown again. Nothing is marked read, moved or deleted.</li>
+      </ol></div>
+      <input class="field" id="amuser" type="email" inputmode="email" placeholder="Mailbox address (the new one)" value="${esc(M.user || '')}" autocomplete="off" autocapitalize="off">
+      <input class="field" id="ampass" type="password" placeholder="App password" autocomplete="new-password">
+      <button class="chip primary" id="amsave">Save and check</button>` : ''}`;
+}
+async function loadMail() {
+  if (S.aMailLoading) return; S.aMailLoading = true;
+  try { const r = await fetch('/api/around/mail'); S.aMail = r.ok ? await r.json() : { configured:false, found:0 }; } catch { S.aMail = { configured:false, found:0 }; }
+  S.aMailLoading = false; if (S.view === 'around' && S.aSetup) render();
+}
+async function mailPost(body, msg) {
+  S.aMsg = '⏳ Checking the mailbox…'; if (S.view === 'around') render();
+  try { const r = await fetch('/api/around/mail', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(body) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || 'not saved');
+    S.aMail = j; S.aMailEdit = false; S.aMsg = j.lastError ? 'The mailbox did not answer: ' + j.lastError : msg(j); await loadAround(true);
+  } catch (e) { S.aMsg = 'Could not save: ' + e.message; }
+  if (S.view === 'around') render();
 }
 function aroundSetup(A) {
   return `<div class="opt" style="display:block">
@@ -970,6 +1002,8 @@ function aroundSetup(A) {
     <input class="field" id="alname" placeholder="Button name, e.g. Nextdoor" maxlength="30" autocomplete="off">
     <input class="field" id="alurl" type="url" inputmode="url" placeholder="Address, e.g. https://nextdoor.com/news_feed/" autocomplete="off" autocapitalize="off">
     <button class="chip" id="aladd">+ Add button</button>
+    <h2 class="sec">Nextdoor and Ring Neighbors</h2>
+    ${mailSetup(A)}
     <h2 class="sec">Alert texts from your phone</h2>
     <div class="note" style="margin-top:0">Local police and city alert texts can show up here automatically. On each iPhone that gets them, once:
       <ol style="margin:8px 0 0 18px;padding:0">
@@ -991,7 +1025,7 @@ async function aroundSave(body, msg) {
   if (S.view === 'around') render();
 }
 function wireAroundSetup(A) {
-  const base = () => ({ weather:A.weather, news:A.news, nixle:A.nixle !== false, chp:A.chp !== false, quakes:A.quakes !== false, fires:A.fires !== false, feeds:A.feeds, links:A.links || [], localTerms:A.localTerms || [] });
+  const base = () => ({ weather:A.weather, news:A.news, nixle:A.nixle !== false, chp:A.chp !== false, quakes:A.quakes !== false, fires:A.fires !== false, neighbors:A.neighbors !== false, feeds:A.feeds, links:A.links || [], localTerms:A.localTerms || [] });
   document.querySelectorAll('[data-ltrm]').forEach(b => b.onclick = () => aroundSave({ ...base(), localTerms:(A.localTerms || []).filter((_, i) => i !== +b.dataset.ltrm) }, '✅ Removed.'));
   $('altadd').onclick = () => { const w = $('altword').value.trim(); if (w.length < 3) { $('altword').focus(); return; } aroundSave({ ...base(), localTerms:[...(A.localTerms || []), w] }, '✅ Added. Posts naming it now show here.'); };
   $('aloc').onclick = () => {
@@ -1011,6 +1045,10 @@ function wireAroundSetup(A) {
     if (!/^https?:\/\/\S+$/i.test(url)) { $('alurl').focus(); return; }
     aroundSave({ ...base(), links:[...(A.links || []), { name, url }] }, '✅ Button added.');
   };
+  const ms = $('amsave'); if (ms) ms.onclick = () => { const user = $('amuser').value.trim(), pass = $('ampass').value; if (!user) { $('amuser').focus(); return; } mailPost({ user, pass }, j => `✅ Connected. ${j.found} post${j.found === 1 ? '' : 's'} found from the last 14 days.`); };
+  const mc = $('amcheck'); if (mc) mc.onclick = () => mailPost({ check:true }, j => `✅ Checked. ${j.found} post${j.found === 1 ? '' : 's'} from the last 14 days.`);
+  const mg = $('amchange'); if (mg) mg.onclick = () => { S.aMailEdit = true; render(); };
+  const mo = $('amoff'); if (mo) mo.onclick = () => { if (confirm('Stop reading this mailbox? Its saved password is removed from the home computer.')) mailPost({ off:true }, () => '✅ Stopped. The password was removed.'); };
   $('atest').onclick = async () => {
     const r = await fetch('/api/around/inbox', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ text:'Test alert from Home Security. If you can read this, alert texts will show up here.', from:'Test' }) });
     S.aMsg = r.ok ? '✅ Test alert added to the feed below.' : 'Test failed.'; await loadAround(true); render();
@@ -1527,10 +1565,11 @@ function openClip(e, set, start) {
   [pp, x2, big, $('vscrub')].forEach(b => { b.addEventListener('pointerdown', ev => ev.stopPropagation()); });
   // Own position bar (the phone's built-in one is off): time so far, drag to move, length.
   const mmss = t => isFinite(t) ? Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0') : '0:00';
-  let seeking = false; const seek = $('vseek');
-  const paintPos = () => { if (seeking) return; const d = v.duration; seek.value = isFinite(d) && d ? Math.round(v.currentTime / d * 1000) : 0; $('vcur').textContent = mmss(v.currentTime); $('vdur').textContent = mmss(d); };
+  // held once: a video that keeps reporting time after the player closed must not look them up again
+  let seeking = false; const seek = $('vseek'), posEl = $('vcur'), lenEl = $('vdur');
+  const paintPos = () => { if (seeking) return; const d = v.duration; seek.value = isFinite(d) && d ? Math.round(v.currentTime / d * 1000) : 0; posEl.textContent = mmss(v.currentTime); lenEl.textContent = mmss(d); };
   ['timeupdate', 'loadedmetadata', 'durationchange', 'seeked'].forEach(x => v.addEventListener(x, paintPos));
-  seek.addEventListener('input', () => { seeking = true; const d = v.duration; if (isFinite(d)) { v.currentTime = seek.value / 1000 * d; $('vcur').textContent = mmss(v.currentTime); } });
+  seek.addEventListener('input', () => { seeking = true; const d = v.duration; if (isFinite(d)) { v.currentTime = seek.value / 1000 * d; posEl.textContent = mmss(v.currentTime); } });
   seek.addEventListener('change', () => { seeking = false; paintPos(); });
   pp.onclick = ev => { ev.stopPropagation(); v.paused ? v.play().catch(() => {}) : v.pause(); };
   x2.onclick = ev => { ev.stopPropagation(); v.dataset.rate = v.dataset.rate === '2' ? '1' : '2'; v.defaultPlaybackRate = v.playbackRate = +v.dataset.rate; if (v.paused) v.play().catch(() => {}); paintBar(); };
@@ -1857,7 +1896,7 @@ async function load() {
     if (dv.v) { if (S.v && S.v !== dv.v && !S.liveOn && !S.view && !editing() && !document.querySelector('.sheetbg, .bigview, .drawer')) { location.reload(); return; } S.v = S.v || dv.v; }   // never while a recording, sheet or menu is open
     loadSirens();
     if (!S.aroundAt || Date.now() - S.aroundAt > 5 * 60e3) loadAround();
-    if (!S.me) { try { S.me = await (await fetch('/api/me', { cache:'no-store' })).json(); maybeWelcome(); } catch {} }
+    if (!S.me) { try { S.me = await (await fetch('/api/me', { cache:'no-store' })).json(); maybeWelcome(); if (S.view === 'around' && !S.aSetup) render(); } catch {} }   // opened straight onto Around you: show the admin's ⚙ Set up
     if (!S.prefsLoaded) { try { S.prefs = await (await fetch('/api/prefs', { cache:'no-store' })).json(); S.prefsLoaded = true; } catch {} }
     $('dot').className = 'dot'; $('st').textContent = 'Connected';
     paintAlertCard();

@@ -170,6 +170,8 @@ let live = null;
 try { live = require('./snapshots'); } catch { /* @scrypted/client not installed: timeline only */ }
 const camsettings = require('./camsettings');
 const around = require('./around');
+const aroundMail = require('./around-mail');   // Nextdoor / Ring Neighbors emails into Around you
+if (process.env.HOMECAM_AROUND_MAIL !== '0') aroundMail.start(() => around.feed(true).catch(() => {}));   // new posts show (and can alert) at once
 const push = require('./push');
 let labeler = null, livestream = null, talk = null;
 if (live) { try { livestream = require('./livestream'); talk = require('./talk'); } catch {} }
@@ -718,6 +720,21 @@ http.createServer(async (req, res) => {
         if (url.pathname === '/api/push/test') { const r = await push.send('test', { title: '✅ Notifications work', body: 'This phone will get the alerts you chose. Tap to see your alert history.', url: '/#/alerts', tag: 'test' }, pushContact(), String(ep || '')); if (r.sent) logAlert({ ...newAlert('test', { title: '✅ Test notification', body: 'Sent from Notifications settings' }).a, url: '/#/alerts', sent: r.sent }); return json(res, r.sent ? 200 : 502, r); }
       } catch (e) { return json(res, 400, { error: String(e.message || e).slice(0, 120) }); }
       json(res, 404, { error: 'not found' });
+    });
+  }
+  // The mailbox that Nextdoor / Ring Neighbors emails arrive in (admins only; the password is never sent back).
+  if (url.pathname === '/api/around/mail') {
+    if (!admin) return json(res, 403, { error: 'admins only' });
+    if (req.method === 'GET') return json(res, 200, aroundMail.status());
+    if (req.method !== 'POST' || !(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 400, { error: 'bad request' });
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 4000) req.destroy(); });
+    return req.on('end', async () => {
+      try { const j = JSON.parse(body);
+        if (!j.check) { aroundMail.setConfig(j); console.log(new Date().toISOString(), 'neighborhood mailbox', j.off ? 'removed' : 'saved', 'by', me.name); }
+        await aroundMail.check(true); await around.feed(true).catch(() => {});
+        json(res, 200, aroundMail.status()); }
+      catch (e) { json(res, 400, { error: String(e.message || e).slice(0, 120) }); }
     });
   }
   if (url.pathname === '/api/around/config') {

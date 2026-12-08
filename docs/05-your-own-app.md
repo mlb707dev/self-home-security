@@ -86,9 +86,23 @@ The home computer fetches everything, so phones never contact these sites.
    stay out. These words are kept only on the home computer.
 5. Under **Neighborhood apps**, add buttons for the apps you already use (for example Nextdoor,
    Ring Neighbors or Citizen) or your police department's public crime map. Each button opens
-   the installed app, already signed in, or the website if the app isn't there. Their posts stay in
-   those apps, because none of them offers a public feed.
-6. Optional: forward local police or city alert texts from your phone (the steps are on the
+   the installed app, already signed in, or the website if the app isn't there.
+6. Optional: bring **Nextdoor and Ring Neighbors** posts into the feed through their emails
+   (neither offers a public feed). Under **Nextdoor and Ring Neighbors**:
+   - Make a separate mailbox for this (for example a new Gmail or a similar provider) and create an
+     *app password* for it. A separate mailbox means the home computer never holds the password to
+     anyone's personal email.
+   - In Nextdoor's email settings keep urgent alerts on and turn on crime and safety posts. In the
+     Ring Neighbors settings (Neighbors → ⚙ → Email notification settings) choose Weekly: it emails only a
+     weekly summary; single Neighbors posts stay in its app.
+   - In your own email, forward mail from `nextdoor.com` and `ring.com` to the new mailbox.
+   - Enter the mailbox and app password and tap **Save and check**.
+   The home computer checks that mailbox every 2 minutes, read-only (nothing is marked read, moved
+   or deleted), fetches only those senders' emails from the last 14 days, and shows each one tagged
+   with its app. Crime and danger posts buzz phones like any other local safety post; weekly
+   round-ups never do. The mailbox and password stay only on the home computer
+   (`~/homecam/around-mail.json`); **Stop reading** removes them.
+7. Optional: forward local police or city alert texts from your phone (the steps are on the
    setup screen).
 
 The feed refreshes every minute while it is open. Weather is checked every minute and the other
