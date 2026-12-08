@@ -667,6 +667,29 @@ http.createServer(async (req, res) => {
     });
   }
   if (url.pathname === '/api/labeler') return json(res, 200, labeler ? { ...labeler.status(), archive: archive.status(), recorder: recorder.status() } : { off: true, archive: archive.status() });
+  // Shared recordings (admins only): a link anyone can open for one recording, served from the
+  // private cloud bucket by a signed address that expires (1-7 days). This computer stays closed.
+  if (url.pathname === '/api/shares' && req.method === 'GET') {
+    if (!admin) return json(res, 403, { error: 'admins only' });
+    try { return json(res, 200, { shares: cloud.shares() }); } catch (e) { return json(res, 200, { shares: [], error: String(e.message || e) }); }
+  }
+  if (url.pathname === '/api/share' && req.method === 'POST') {
+    if (!admin) return json(res, 403, { error: 'admins only' });
+    return body(req, 500, async j => {
+      try {
+        if (j && j.stop) { const ok = await cloud.unshare(String(j.stop)); if (ok) console.log(new Date().toISOString(), 'share stopped by', me.name || me.email || 'admin'); return json(res, 200, { stopped: ok }); }
+        const id = String((j && j.clip) || ''), days = [1, 3, 7].includes(+(j && j.days)) ? +j.days : 1;
+        if (!/^\d{5,30}$/.test(id) || !labeler) return json(res, 400, { error: 'bad recording' });
+        let st = await labeler.stream(id);
+        for (let i = 0; i < 60 && st && /\.part$/.test(st.file); i++) { await new Promise(r => setTimeout(r, 1000)); st = await labeler.stream(id); }
+        if (!st || /\.part$/.test(st.file)) return json(res, 409, { error: 'This recording is still being saved. Try again in a minute.' });
+        const ev = (merged().events || []).find(e => e.clip === id) || {};
+        const r = await cloud.share(id, st.file, days, { camera: ev.camera, start: ev.start, by: me.name || me.email || 'admin' });
+        console.log(new Date().toISOString(), 'recording shared for', days, 'day(s) by', me.name || me.email || 'admin', ev.camera || '', id);
+        return json(res, 200, r);
+      } catch (e) { return json(res, 502, { error: String(e.message || e).slice(0, 160) }); }
+    });
+  }
   // A tapped notification, handed over through this computer as well (see sw.js): the worker reports
   // the tap and the page asks for it when it starts or comes to the front. Kept 2 minutes, per person.
   if (url.pathname === '/api/tapped') {

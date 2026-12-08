@@ -1701,6 +1701,57 @@ function zoomable(box, area, getTarget, key, opts) {
 // Pinching the app page itself (not a picture) is switched off: it left the whole app stuck zoomed in.
 ['gesturestart', 'gesturechange'].forEach(x => document.addEventListener(x, e => e.preventDefault(), { passive:false }));
 
+// Sharing a recording: a link that plays just this video in any browser, no sign-in, until it
+// expires (admins; served from the private cloud bucket, never from this computer), or the file.
+async function sendClipFile(x, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Preparing…'; }
+  try {
+    const blob = await (await fetch('/clip/' + x.clip)).blob();
+    const d = new Date(x.start), pad = n => String(n).padStart(2, '0');
+    const file = new File([blob], `${x.camera.replace(/[^\w -]/g, '')} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.mp4`, { type:'video/mp4' });
+    if (navigator.canShare && navigator.canShare({ files:[file] })) await navigator.share({ files:[file], title:x.camera });
+    else alert('This phone cannot share video files from here. Use a link instead.');
+  } catch (e) { if (e && e.name !== 'AbortError') alert('Could not share this recording.'); }
+  if (btn) { btn.disabled = false; btn.textContent = '📎 Send the video file'; }
+}
+function shareSheet(x) {
+  const bg = document.createElement('div'); bg.className = 'sheetbg'; bg.style.zIndex = 90;
+  const when = t => dayLabel(t) + ' ' + fmtTime(t);
+  const draw = async (made, err) => {
+    let list = [];
+    if (isAdmin()) try { list = (await (await fetch('/api/shares', { cache:'no-store' })).json()).shares || []; } catch {}
+    bg.innerHTML = `<div class="sheet"><div class="grab"></div><h3 style="margin:0 0 4px">Share this recording</h3>
+      <div class="note" style="margin:0 0 10px">${esc(x.camera)} · ${when(x.start)}</div>
+      ${isAdmin() ? `<b>🔗 A link anyone can watch</b>
+        <div class="note" style="margin:4px 0 8px">Opens just this video in any browser, no sign-in. Nothing else in your system can be reached from it. It stops working by itself when it expires, or when you stop sharing.</div>
+        ${made ? `<div class="opt" style="display:block;word-break:break-all;font-size:12px">${esc(made.url.slice(0, 70))}…</div>
+          <div class="note" style="margin:4px 0 8px">Works until ${when(made.exp)}.</div>
+          <div class="ctlrow">${navigator.share ? '<button class="chip primary" data-sh="send">⤴ Send link</button>' : ''}<button class="chip" data-sh="copy">Copy link</button></div>`
+        : `<div class="ctlrow"><span class="note" style="margin:0;padding:6px 4px">Link works for</span>${[1, 3, 7].map(d => `<button class="chip${d === 1 ? ' primary' : ''}" data-days="${d}">${d} day${d > 1 ? 's' : ''}</button>`).join('')}</div>`}
+        ${err ? `<div class="note" style="color:#ffb4b4">${esc(err)}</div>` : ''}<hr style="border:0;border-top:1px solid var(--line);margin:14px 0">` : ''}
+      <button class="big-btn dark" data-sh="file" style="margin:0">📎 Send the video file</button>
+      ${list.length ? `<div class="msec" style="margin:16px 0 6px">Links you are sharing</div>${list.map(s => `<div class="setrow"><span>${esc(s.camera || 'Recording')} · ${s.start ? when(s.start) : ''}<small>Until ${when(s.exp)}</small></span><button class="chip" data-stop="${esc(s.key)}" style="color:#ffb4b4">Stop sharing</button></div>`).join('')}` : ''}
+      <button class="big-btn dark" data-sh="close" style="margin-top:12px">Done</button></div>`;
+    bg.querySelectorAll('[data-days]').forEach(b => b.onclick = async () => {
+      bg.querySelectorAll('[data-days]').forEach(y => y.disabled = true); b.textContent = 'Making link…';
+      try { const r = await fetch('/api/share', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ clip:x.clip, days:+b.dataset.days }) }), j = await r.json();
+        if (!r.ok || !j.url) return draw(null, j.error || 'Could not make a link.'); draw(j);
+      } catch { draw(null, 'Could not reach the home computer.'); }
+    });
+    bg.querySelectorAll('[data-stop]').forEach(b => b.onclick = async () => {
+      b.disabled = true; b.textContent = 'Stopping…';
+      try { await fetch('/api/share', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ stop:b.dataset.stop }) }); } catch {}
+      draw(made && made.key === b.dataset.stop ? null : made);
+    });
+    const q = k => bg.querySelector(`[data-sh="${k}"]`);
+    if (q('send')) q('send').onclick = () => navigator.share({ url:made.url, title:`${x.camera} · ${when(x.start)}` }).catch(() => {});
+    if (q('copy')) q('copy').onclick = async () => { try { await navigator.clipboard.writeText(made.url); q('copy').textContent = '✓ Copied'; } catch { prompt('Copy this link:', made.url); } };
+    q('file').onclick = () => sendClipFile(x, q('file'));
+    q('close').onclick = () => bg.remove();
+  };
+  bg.onclick = ev => { if (ev.target === bg) bg.remove(); };
+  document.body.appendChild(bg); draw();
+}
 function openClip(e, set, start) {
   if (S.liveOn) endLive();   // a recording is never shown over a running live view
   set = set && set.length ? set : [e];
@@ -1713,7 +1764,7 @@ function openClip(e, set, start) {
     <div class="vwrap"><video id="vid" playsinline autoplay muted preload="auto" disableremoteplayback x-webkit-airplay="deny"></video><div class="holdlayer" id="vlayer"></div><div class="speed" id="vspeed">2× ▶▶</div>
       <div class="vscrub" id="vscrub"><span id="vcur">0:00</span><input type="range" id="vseek" min="0" max="1000" step="1" value="0" aria-label="Position"><span id="vdur">0:00</span></div>
       <div class="vbar"><button id="vpp" aria-label="Pause">⏸</button><button id="v2x" aria-label="Speed 1×, tap for 2×">1×</button><button id="vbig" aria-label="Full view">⛶</button></div></div>
-    <div class="ctlrow"><button class="tog" id="vsound">🔇 Sound off</button><button class="tog" id="vfull">⛶ Full screen</button>${navigator.share ? '<button class="tog" id="vshare">⤴ Share</button>' : ''}<span class="note" style="margin:0;padding:6px 10px">Tap to pause · hold for 2× · pinch or double-tap the middle to zoom · double-tap a side to skip 10 s · swipe down to close</span></div>
+    <div class="ctlrow"><button class="tog" id="vsound">🔇 Sound off</button><button class="tog" id="vfull">⛶ Full screen</button><button class="tog" id="vshare">⤴ Share</button><span class="note" style="margin:0;padding:6px 10px">Tap to pause · hold for 2× · pinch or double-tap the middle to zoom · double-tap a side to skip 10 s · swipe down to close</span></div>
     <div id="vmsg" class="note" style="margin-top:8px">Loading the recording…</div>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="big-btn dark" id="vcam" style="margin:0"></button><button class="big-btn dark" id="vclose" style="margin:0">Close</button></div></div>`;
   document.body.appendChild(bg);
@@ -1763,18 +1814,7 @@ function openClip(e, set, start) {
   document.addEventListener('fullscreenchange', paintBar);
   $('vfull').onclick = () => { fullScreen(v); setTimeout(paintBar, 800); };
   const sh = $('vshare');
-  if (sh) sh.onclick = async () => {
-    // Nothing leaves this app unless you pick where to send it in your phone's share sheet.
-    const x = set[cur]; sh.disabled = true; sh.textContent = '⤴ Preparing…';
-    try {
-      const blob = await (await fetch('/clip/' + x.clip)).blob();
-      const d = new Date(x.start), pad = n => String(n).padStart(2, '0');
-      const file = new File([blob], `${x.camera.replace(/[^\w -]/g, '')} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.mp4`, { type:'video/mp4' });
-      if (navigator.canShare && navigator.canShare({ files:[file] })) await navigator.share({ files:[file], title:x.camera });
-      else alert('This phone cannot share video files from here. Use full screen and save it instead.');
-    } catch (e) { if (e && e.name !== 'AbortError') alert('Could not share this recording.'); }
-    sh.disabled = false; sh.textContent = '⤴ Share';
-  };
+  if (sh) sh.onclick = () => shareSheet(set[cur]);
   bg.querySelectorAll('.camtabs .tog').forEach(b => b.onclick = () => show(+b.dataset.i));
   swipeToClose(bg.querySelector('.sheet'), close);
   v.onplaying = () => { const m = $('vmsg'); if (m) m.remove(); };

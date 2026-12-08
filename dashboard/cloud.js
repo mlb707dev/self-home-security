@@ -38,7 +38,7 @@ const usedBytes = () => Object.values(ledger).reduce((a, e) => a + e.size, 0);
 // ---- S3 signature v4 ----
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 const hmac = (k, s) => crypto.createHmac('sha256', k).update(s).digest();
-async function s3(method, objKey, body) {
+async function s3(method, objKey, body, ms) {
   const c = conf(); if (!c) throw new Error('cloud backup not set up');
   const region = c.region || 'auto';
   const u = new URL(c.endpoint.replace(/\/+$/, '') + '/' + encodeURIComponent(c.bucket) + '/' + objKey.split('/').map(encodeURIComponent).join('/'));
@@ -52,9 +52,48 @@ async function s3(method, objKey, body) {
   const kSig = hmac(hmac(hmac(hmac('AWS4' + c.secretAccessKey, day), region), 's3'), 'aws4_request');
   headers.authorization = `AWS4-HMAC-SHA256 Credential=${c.accessKeyId}/${scope}, SignedHeaders=${signed.join(';')}, Signature=${hmac(kSig, sts).toString('hex')}`;
   delete headers.host;
-  const r = await fetch(u, { method, headers, body: body || undefined, signal: AbortSignal.timeout(120e3) });
+  const r = await fetch(u, { method, headers, body: body || undefined, signal: AbortSignal.timeout(ms || 120e3) });
   if (!r.ok && !(method === 'DELETE' && r.status === 404)) throw new Error(`${method} ${r.status} ${(await r.text().catch(() => '')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)}`);
   return r;
+}
+
+// A link anyone can open, for one object, until it expires (S3 query-string signature, at most
+// 7 days). The bucket stays private: only this signed address reaches this one file.
+const enc = s => encodeURIComponent(s).replace(/[!'()*]/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase());
+function presign(objKey, secs) {
+  const c = conf(); if (!c) throw new Error('cloud backup not set up');
+  const region = c.region || 'auto';
+  const u = new URL(c.endpoint.replace(/\/+$/, '') + '/' + encodeURIComponent(c.bucket) + '/' + objKey.split('/').map(encodeURIComponent).join('/'));
+  const amzDate = new Date().toISOString().replace(/[-:]|\.\d{3}/g, ''), day = amzDate.slice(0, 8), scope = `${day}/${region}/s3/aws4_request`;
+  const q = { 'X-Amz-Algorithm': 'AWS4-HMAC-SHA256', 'X-Amz-Credential': `${c.accessKeyId}/${scope}`, 'X-Amz-Date': amzDate,
+    'X-Amz-Expires': String(Math.max(60, Math.min(604800, Math.floor(secs)))), 'X-Amz-SignedHeaders': 'host',
+    'response-content-type': 'video/mp4', 'response-content-disposition': 'inline' };
+  const qs = Object.keys(q).sort().map(k => enc(k) + '=' + enc(q[k])).join('&');
+  const canon = ['GET', u.pathname, qs, 'host:' + u.host, '', 'host', 'UNSIGNED-PAYLOAD'].join('\n');
+  const sts = ['AWS4-HMAC-SHA256', amzDate, scope, sha(canon)].join('\n');
+  const kSig = hmac(hmac(hmac(hmac('AWS4' + c.secretAccessKey, day), region), 's3'), 'aws4_request');
+  return `${u.origin}${u.pathname}?${qs}&X-Amz-Signature=${hmac(kSig, sts).toString('hex')}`;
+}
+// Shared recordings: a plain (viewable) copy under share/ with a random 128-bit name, removed
+// when the link expires or when sharing is stopped. Only clips someone chose to share.
+async function share(id, file, days, meta) {
+  if (!conf()) throw new Error('Set up cloud backup first: shared links are served from it.');
+  const size = fs.statSync(file).size;
+  if ((usedBytes() + size) / 1e9 > CAP_GB) throw new Error('Cloud backup is full.');
+  const objKey = 'share/' + crypto.randomBytes(16).toString('hex') + '.mp4', exp = Date.now() + days * 864e5;
+  await s3('PUT', objKey, fs.readFileSync(file), 600e3);
+  ledger[objKey] = { size, at: Date.now(), cls: 'share', exp, clip: String(id), camera: meta.camera || null, start: meta.start || null, by: meta.by || null };
+  saveLedger();
+  return { key: objKey, exp, url: presign(objKey, (exp - Date.now()) / 1e3) };
+}
+function shares() {
+  return Object.entries(ledger).filter(([, e]) => e.cls === 'share' && e.exp > Date.now())
+    .map(([key, e]) => ({ key, clip: e.clip, camera: e.camera, start: e.start, exp: e.exp, at: e.at, url: presign(key, (e.exp - Date.now()) / 1e3) }))
+    .sort((a, b) => b.at - a.at);
+}
+async function unshare(objKey) {
+  const e = ledger[objKey]; if (!e || e.cls !== 'share') return false;
+  await s3('DELETE', objKey); delete ledger[objKey]; saveLedger(); return true;
 }
 
 // File format: "HCE1" + 12-byte IV + ciphertext + 16-byte GCM tag. The clip id is bound in as
@@ -87,8 +126,8 @@ async function put(id, r, cls) {
 async function expire() {
   const now = Date.now();
   for (const [k, e] of Object.entries(ledger)) {
-    const days = e.cls === 'keep' ? KEEP_DAYS : RECENT_DAYS;
-    if (now - e.at < days * 864e5) continue;
+    if (e.cls === 'share') { if (now < e.exp) continue; }
+    else { const days = e.cls === 'keep' ? KEEP_DAYS : RECENT_DAYS; if (now - e.at < days * 864e5) continue; }
     await s3('DELETE', k); delete ledger[k]; saveLedger();
   }
   if (usedBytes() / 1e9 < CAP_GB * 0.95) capWarned = false;
@@ -105,7 +144,7 @@ async function pump() {
     const since = Date.now() - RECENT_DAYS * 864e5;
     for (const id of ids) { const r = store[id]; if (r.start > since && !r.live) await put(id, r, 'recent'); }
     for (const id of ids) { const r = store[id]; if (r.labeled && important(r) && r.start > Date.now() - KEEP_DAYS * 864e5) await put(id, r, 'keep'); }
-    if (Date.now() - lastExpire > 6 * 36e5) { await expire(); lastExpire = Date.now(); }
+    if (Date.now() - lastExpire > 36e5) { await expire(); lastExpire = Date.now(); }
     lastError = null;
   } catch (e) { lastError = String(e.message || e).slice(0, 200); }
   finally { busy = false; }
@@ -155,4 +194,4 @@ function backedUp(id, r) {
   return true;
 }
 
-module.exports = { start, kick, status, configure, recoveryKey, encrypt, s3, backedUp };
+module.exports = { start, kick, status, configure, recoveryKey, encrypt, s3, backedUp, share, shares, unshare };

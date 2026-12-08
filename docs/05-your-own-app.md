@@ -178,6 +178,18 @@ To set this up by hand, the same settings live in `~/homecam/around.json` on the
 (`lat`, `lon`, `place`, `state`, the source switches, `feeds` and `links`, where each link has a
 `name`, a `url` and an optional `app` address such as `name://`).
 
+## Share a recording
+
+Open a recording → **⤴ Share**:
+
+- **A link anyone can watch** (admins): pick how long it works (1, 3 or 7 days), then **Send link**
+  (Messages, Mail, anything on your phone) or **Copy link**. It opens just that video in any
+  browser with no sign-in. It needs cloud backup set up (R2 or B2, S3, Wasabi or similar): the
+  video is copied there, unencrypted so a browser can play it, and the link is signed for that one
+  file. The copy is deleted when the link expires, or right away with **Stop sharing** (listed at
+  the bottom of the same screen).
+- **Send the video file**: attaches the video itself through your phone's share sheet.
+
 ## Camera how-to (Wi-Fi, battery, signal)
 
 Some tasks change the camera itself and only the camera maker's app can do them: changing the
