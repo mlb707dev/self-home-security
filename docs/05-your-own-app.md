@@ -88,6 +88,9 @@ The home computer fetches everything, so phones never contact these sites.
 5. Under **Neighborhood apps**, add buttons for the apps you already use (for example Nextdoor,
    Ring Neighbors or Citizen) or your police department's public crime map. Each button opens
    the installed app, already signed in, or the website if the app isn't there.
+   From the iPhone home-screen app, these buttons and every "Open this post" link open in **Safari**
+   itself, not the app's own browser sheet: that sheet doesn't share Safari's sign-ins and forgets
+   them, so sites asked you to sign in every time. Sign in once in Safari and it stays.
    Prefer the app's normal web address when the app opens from it (many do, for example
    Nextdoor's `https://nextdoor.com/...`). Use an app address such as `name://` only if you have
    checked it on your phone: one the phone doesn't recognize shows an "invalid address" message.
