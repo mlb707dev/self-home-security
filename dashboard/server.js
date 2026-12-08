@@ -290,6 +290,18 @@ function merged() {
   return { events: applySettings(out), cameras };
 }
 
+// Linked cameras both ways (Camera settings → "Also record"): which cameras' recordings belong
+// with a recording from this one. The app plays them together as one incident.
+function linkMap() {
+  const all = camsettings.all(), out = {};
+  for (const [n, cs] of Object.entries(all)) for (const o of cs.also || []) {
+    if (o === n) continue;
+    (out[n] = out[n] || []).includes(o) || out[n].push(o);
+    (out[o] = out[o] || []).includes(n) || out[o].push(n);
+  }
+  return out;
+}
+
 // Each camera's zones, sensitivity and "show" choices, applied every time so changes reach
 // past events too (for clips whose detection positions were saved).
 function applySettings(events) {
@@ -646,6 +658,7 @@ http.createServer(async (req, res) => {
       cameras: Object.values(cameras).sort((a, b) => a.name.localeCompare(b.name)),
       events: events.slice(0, limit),
       total: events.length,
+      links: linkMap(),
     });
   }
   if (url.pathname === '/api/clientlog' && req.method === 'POST') {
