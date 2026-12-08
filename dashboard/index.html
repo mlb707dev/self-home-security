@@ -2085,7 +2085,7 @@ async function takePendingAlert(why) {
   // phones while the app was away, opening the app now is almost always that alert's tap, so open it.
   if (!got && (why === 'late' || why === 'start')) try {
     const away = +localStorage.getItem('hcAway') || 0;
-    if (away) { const a = (await loadAlerts()).find(x => !x.held && x.kind !== 'test' && x.at > away && Date.now() - x.at < 15 * 60e3);
+    { const a = (await loadAlerts()).find(x => !x.held && x.kind !== 'test' && (away ? x.at > away && Date.now() - x.at < 15 * 60e3 : Date.now() - x.at < 3 * 60e3));   // no record of leaving yet: only a fresh alert
       if (a) { got = '/#/alert/' + a.id; how = 'newest'; } }
   } catch {}
   tapDiag(why || 'check', { how: how || 'none', got: got || '' });
