@@ -98,7 +98,7 @@ it and add it again.
 
 1. **Around you → ⚙ Set up → 📍 Use this phone's location.** Rounded to about 1 km, kept on the
    home computer. This fills in your town.
-2. **Your neighborhood area → ✏️ Draw area.** A map opens with a circle around home. Drag the dots
+2. **Your neighborhood area → ✏️ Draw area** (also in the menu under Settings → 🗺️ Neighborhood area). A map opens with a circle around home. Drag the dots
    to your streets, add dots with **＋ Add a dot** for curves, **Save area**. Tip: match the area
    you use in your neighborhood app, so both agree on what's "nearby".
 3. **Sources:** keep weather and police/city alerts on; turn on CHP incidents (California), fires

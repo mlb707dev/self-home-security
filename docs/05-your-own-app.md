@@ -119,7 +119,7 @@ The home computer fetches everything, so phones never contact these sites.
    setup screen).
 
 **Your own neighborhood area (optional).** By default "nearby" means a circle of about 4 km
-around home. To draw your own, open Around you → setup → **Your neighborhood area** → **✏️ Draw area**:
+around home. To draw your own, open the menu → Settings → **🗺️ Neighborhood area** (or Around you → setup → **✏️ Draw area**):
 - A map of your neighborhood opens with the current area on it. Drag the dots to move the edges,
   **＋ Add a dot** puts a new dot in the middle of the longest side, **－ Remove selected dot**
   deletes the one you tapped (3 to 30 dots, each within 15 km of home). Zoom with the map's

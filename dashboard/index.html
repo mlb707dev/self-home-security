@@ -746,6 +746,7 @@ function openMenu(dragging) {
     ${item('notify', '🔔', 'Notifications', 'Alerts on this phone\'s lock screen')}
     ${item('alerts', '🕘', 'Alert history', 'Every alert, with what it was about')}
     ${admin ? `<div class="msec">Settings</div>
+    ${item('area', '🗺️', 'Neighborhood area', 'Draw the map area for neighborhood alerts')}
     ${item('camsets', '🎛️', 'Camera settings', 'Zones, sensitivity, what shows up')}
     ${item('perf', '📈', 'Speed and coverage', 'Motion caught vs the camera app, alert and live times')}
     ${item('backups', '💾', 'Recordings and backups', 'Recorder, archive drive, cloud')}
@@ -779,6 +780,7 @@ function openMenu(dragging) {
   dr.querySelectorAll('[data-mi]').forEach(b => b.onclick = () => {
     const w = b.dataset.mi; closeMenu(true);
     if (w === 'around') openAround();
+    else if (w === 'area') { openAround(); S.aSetup = true; render(); openAreaEditor(); }
     else if (w === 'notify') openNotify();
     else if (w === 'alerts') openAlerts();
     else if (w === 'backups') openBackups();
