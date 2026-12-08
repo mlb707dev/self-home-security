@@ -1,0 +1,115 @@
+# 6. Tuning: make it fit your home
+
+Everything works out of the box. This page is for when you want it quieter, longer, smaller or
+more local. Most of it is in the app; a few storage settings live in one small file on the home
+computer.
+
+## Where each setting lives
+
+| What | Where |
+|---|---|
+| Zones, sensitivity, what shows in the timeline, recording length, linked cameras, **Keep stream on** | ☰ → **Camera settings** → a camera (admins) |
+| Which alerts, which cameras, quiet hours, pause, snooze | ☰ → **Notifications** (each phone its own) |
+| Neighborhood sources, your area, local words, app buttons, Nextdoor / Ring Neighbors emails | **Around you** → **⚙ Set up** (admins) |
+| Drive and cloud status, outside check | ☰ → **Recordings and backups** (admins) |
+| How long things are kept, recording quality and length caps | `~/homecam/tuning.json` on the home computer (below) |
+| Name, icon, accent color | `~/homecam/brand/` on the home computer (below) |
+
+## Common fixes
+
+**Too many alerts**
+- Draw zones over the ground you care about and an *ignore* zone over the street or a neighbor's
+  yard (Camera settings → Zones). People count where they touch the ground.
+- Sensitivity **Low** skips small, far-away detections.
+- In Notifications, turn off **Motion** and keep **People** and **Doorbell**. Plain motion still
+  records; it just doesn't buzz.
+- Quiet hours: pick the kinds still allowed through at night (for example doorbell only).
+
+**Missing people at night or far away**
+- Sensitivity **High**, and check the zones aren't cutting off the path to the door.
+- Turn on the camera's own night light or infrared in the maker's app if it has one.
+
+**Recordings start late**
+- Battery and cloud cameras need 2-4 seconds to wake. A wired camera can switch on
+  **Keep stream on**: recordings then start the "Before the event" time (5 s by default) before the
+  motion. It costs a steady stream all day (about 0.5-2 Mbit/s per camera), so turn it on where
+  your internet plan allows.
+
+**A battery camera drains fast**
+- Turn off **Record on this computer** for it, or remove it from other cameras' **Also record**.
+- Shorter **After the event** (5 or 10 s).
+- Plain motion recordings stop at 5 minutes by themselves; only a person in view keeps one going.
+
+**The computer's disk fills up**
+- Plug in the archive drive: with it the computer keeps only the last 2 days.
+- Lower `computerCacheDays` / `computerCacheGB` in `tuning.json`.
+
+**Neighborhood posts from too far away, or missing**
+- Draw your own area (below). Nearby incidents must fall inside it.
+- Add your neighborhood name, streets, parks or schools under **Only very local**: news and police
+  posts then show only when they name your town or one of these words.
+
+## The tuning file
+
+Create `~/homecam/tuning.json` on the home computer with only the lines you want to change, then
+restart the dashboard (`launchctl kickstart -k gui/$(id -u)/app.homecam.dashboard`, or restart the
+computer). Values outside the allowed range are moved to the nearest end of it.
+
+```json
+{
+  "keepNothingHappenedDays": 30,
+  "personMaxMinutes": 10
+}
+```
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `keepNothingHappenedDays` | 30 | 3-3650 | Days the archive drive keeps recordings where nothing was found (after the three checks in the [backup guide](04-backup-r2.md)). Events are kept as long as the drive allows. |
+| `cloudKeepAllDays` | 30 | 1-365 | Days every clip stays in the offsite backup. |
+| `cloudKeepImportantDays` | 365 | 7-3650 | Days people, vehicles and doorbell presses stay offsite. |
+| `cloudCapGB` | 100 | 1-10000 | Offsite size limit; oldest go first. Keeps the bill predictable. |
+| `computerCacheDays` / `computerCacheGB` | 7 / 10 | 1-90 / 1-500 | Clips kept on the computer itself when no drive is plugged in. |
+| `computerCacheDaysWithDrive` / `computerCacheGBWithDrive` | 2 / 2 | 1-30 / 1-100 | The same while the drive is plugged in. |
+| `plainMotionMaxMinutes` | 5 | 1-10 | Longest recording when no person is in view. |
+| `personMaxMinutes` | 10 | 1-30 | Longest recording while a person is in view; a new one starts if they stay. |
+| `recordingKbps` | 3000 | 500-8000 | Recording quality. 3000 suits 1080p; lower saves space and upload. |
+
+## Your own look
+
+Put your name and icon in `~/homecam/brand/` (see [Make it your own app](05-your-own-app.md#your-own-name-and-logo)):
+
+```json
+{ "name": "Maple House", "short_name": "Maple", "accent": "#2fbf71" }
+```
+
+- `name`: shown at the top and in the app switcher. `short_name`: the label under the home-screen
+  icon (under ~12 characters).
+- `accent`: the color of buttons and highlights, as `#RRGGBB`. Pick one that reads well on dark gray.
+- Icons: `apple-touch-icon.png` (180), `icon-192.png`, `icon-512.png`. Start from
+  `dashboard/icons/icon.svg` and keep it simple: one symbol or letter on a solid color, no text.
+
+The page picks up changes on its next load; phones keep the old home-screen icon until you remove
+it and add it again.
+
+## Neighborhood setup, start to finish
+
+1. **Around you → ⚙ Set up → 📍 Use this phone's location.** Rounded to about 1 km, kept on the
+   home computer. This fills in your town.
+2. **Your neighborhood area → ✏️ Draw area.** A map opens with a circle around home. Drag the dots
+   to your streets, add dots with **＋ Add a dot** for curves, **Save area**. Tip: match the area
+   you use in your neighborhood app, so both agree on what's "nearby".
+3. **Sources:** keep weather and police/city alerts on; turn on CHP incidents (California), fires
+   and earthquakes as you like. Police posts from a neighboring town are added automatically when
+   your area reaches into it, but only those that name a street inside your area.
+4. **Only very local:** add your neighborhood's name and a few streets or landmarks.
+5. **Neighborhood apps:** add buttons for the apps you use, with their normal web address
+   (`https://…`), so the button opens the app's own page rather than its home screen.
+6. **Nextdoor and Ring Neighbors posts** (optional): a separate mailbox gets their emails and the
+   home computer reads it ([steps](05-your-own-app.md#set-up-around-you-your-neighborhood-feed)).
+   Nextdoor can email crime and safety posts as they happen; Ring only sends a weekly round-up by
+   email, so keep that app's own neighborhood notifications on for those.
+7. **Send a test alert** at the bottom of setup. It appears in the feed and in Alert history, and
+   buzzes every phone with neighborhood alerts on.
+
+Only reports of crime, suspicious activity or danger inside your area buzz phones. Everything
+else stays in the feed, quietly.

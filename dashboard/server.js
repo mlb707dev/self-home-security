@@ -9,6 +9,24 @@ const path = require('path');
 const os = require('os');
 
 const HOME = os.homedir();
+// Tuning without editing the background job: ~/homecam/tuning.json, read once at start (restart the
+// dashboard after a change). Only these settings, each within a safe range; see docs/06-tuning.md.
+const TUNING = {
+  keepNothingHappenedDays: ['HOMECAM_ARCHIVE_PLAIN_DAYS', 3, 3650], cloudKeepAllDays: ['HOMECAM_CLOUD_RECENT_DAYS', 1, 365],
+  cloudKeepImportantDays: ['HOMECAM_CLOUD_KEEP_DAYS', 7, 3650], cloudCapGB: ['HOMECAM_CLOUD_CAP_GB', 1, 10000],
+  computerCacheDays: ['HOMECAM_CACHE_DAYS', 1, 90], computerCacheGB: ['HOMECAM_CACHE_GB', 1, 500],
+  computerCacheDaysWithDrive: ['HOMECAM_DRIVE_CACHE_DAYS', 1, 30], computerCacheGBWithDrive: ['HOMECAM_DRIVE_CACHE_GB', 1, 100],
+  plainMotionMaxMinutes: ['HOMECAM_RECORD_PLAIN_MIN', 1, 10], personMaxMinutes: ['HOMECAM_RECORD_MAX_MIN', 1, 30],
+  recordingKbps: ['HOMECAM_RECORD_BITRATE', 500, 8000],
+};
+try {
+  const t = JSON.parse(fs.readFileSync(path.join(HOME, 'homecam', 'tuning.json'), 'utf8'));
+  for (const [k, [env, lo, hi]] of Object.entries(TUNING)) {
+    const v = +t[k]; if (t[k] == null || !Number.isFinite(v) || process.env[env]) continue;
+    const n = Math.min(hi, Math.max(lo, v));
+    process.env[env] = env === 'HOMECAM_RECORD_BITRATE' ? Math.round(n) + 'k' : String(n);
+  }
+} catch {}
 const LOG = process.env.HOMECAM_EVENTS || path.join(HOME, 'homecam', 'events.log');
 const PORT = +(process.env.HOMECAM_DASH_PORT || 8090);
 const SCRYPTED_PORT = +(process.env.SCRYPTED_PORT || 10443);
@@ -26,7 +44,8 @@ function brand() {
   try { b = JSON.parse(fs.readFileSync(path.join(BRAND_DIR, 'brand.json'), 'utf8')); } catch {}
   const url = typeof b.neighborhood_url === 'string' && /^https:\/\/[^\s'"<>\\]+$/.test(b.neighborhood_url) ? b.neighborhood_url : '';
   const app = typeof b.maker_app === 'string' ? b.maker_app.replace(/[^\p{L}\p{N} .&-]/gu, '').slice(0, 40) : '';
-  return { name: b.name || 'Self-Led Home Security System', short: b.short_name || b.name || 'Home Security', makerApp: app || "your camera maker's app", neighborhood: url };
+  const accent = typeof b.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.accent) ? b.accent : '';   // buttons and highlights
+  return { name: b.name || 'Self-Led Home Security System', short: b.short_name || b.name || 'Home Security', makerApp: app || "your camera maker's app", neighborhood: url, accent };
 }
 function iconPath(file) {
   const own = path.join(BRAND_DIR, file);
@@ -898,7 +917,8 @@ http.createServer(async (req, res) => {
     const b = brand(), stamp = (() => { try { return fs.statSync(PAGE).mtimeMs; } catch { return 0; } })() + '|' + JSON.stringify(b);
     if (pageCache.stamp !== stamp) {
       const html = fs.readFileSync(PAGE, 'utf8').replace(/Self-Led Home Security System/g, b.name).replace('content="Home"', `content="${b.short}"`)
-        .replace("'__MAKER_APP__'", () => JSON.stringify(b.makerApp)).replace("'__NEIGHBORHOOD_URL__'", () => JSON.stringify(b.neighborhood));
+        .replace("'__MAKER_APP__'", () => JSON.stringify(b.makerApp)).replace("'__NEIGHBORHOOD_URL__'", () => JSON.stringify(b.neighborhood))
+        .replace('--blue:#3d8bfd', '--blue:' + (b.accent || '#3d8bfd'));
       Object.assign(pageCache, { stamp, html, gz: zlib.gzipSync(html), etag: '"' + crypto.createHash('sha1').update(html).digest('hex').slice(0, 16) + '"' });
     }
     const h = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', etag: pageCache.etag, vary: 'accept-encoding' };

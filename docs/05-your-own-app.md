@@ -33,6 +33,7 @@ Create a folder `~/homecam/brand/` on the camera computer with:
 
 Optional extras in `brand.json`:
 
+- `"accent": "#2fbf71"`: the color of buttons and highlights (`#RRGGBB`).
 - `"maker_app": "the Acme app"`: the camera maker's app name, shown in "use … as a backup" messages.
 - `"neighborhood_url": "https://…"`: adds a Neighborhood card linking to your area's community safety
   page or your camera maker's neighborhood feed. Left out, the card is hidden.

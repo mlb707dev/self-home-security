@@ -48,6 +48,8 @@ was not verified and ask the owner to check on their phone after the update land
 - `scripts/privacy-check.js` – blocks personal details from reaching this public repo. It scans the committed tree, so run it after `git commit` and before `git push` (a local pre-push hook can run it)
 - `docs/` – setup guides
 
+- `~/homecam/tuning.json` – owner tuning read once at start by server.js (`TUNING`: friendly name -> `HOMECAM_*` setting with a safe range; see docs/06-tuning.md). Branding in `~/homecam/brand/` (name, icons, `accent` color replacing `--blue`).
+
 ## Product rules
 
 - Security first: anything that can sound a siren or open a microphone is off by default and

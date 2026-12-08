@@ -1041,7 +1041,7 @@ async function openAreaEditor() {
   // one pointer at a time: on a dot it moves the dot, elsewhere it moves the map
   let drag = null;
   map.addEventListener('pointerdown', ev => {
-    if (!ev.isPrimary) return;
+    if (!ev.isPrimary || ev.target.closest('button')) return;   // the zoom buttons sit on the map: let their tap through
     const d = ev.target.closest('[data-dot]'), r = map.getBoundingClientRect();
     drag = d ? { dot: +d.dataset.dot } : { sx: ev.clientX, sy: ev.clientY, cx: E.cx, cy: E.cy };
     if (d) { E.sel = drag.dot; draw(); }

@@ -107,6 +107,7 @@ Your dashboard is at `http://<computer-name>.local:8090`; it stays locked until 
 3. [Verify alerts](docs/03-verify-alerts.md): prove every event arrives before you cancel anything
 4. [Backups: USB drive and offsite (Cloudflare R2 or similar)](docs/04-backup-r2.md)
 5. [Make it your own app](docs/05-your-own-app.md): home screen, your own name and logo, optional native app
+6. [Tuning](docs/06-tuning.md): quieter alerts, longer or shorter keeping, your own look, neighborhood setup start to finish
 6. [Security checklist](docs/security.md)
 7. [Roadmap](docs/roadmap.md)
 

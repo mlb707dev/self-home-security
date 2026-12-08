@@ -19,14 +19,14 @@ const WORK = path.join(DIR, 'recording');
 // Length: until motion ends plus the "after" time. Plain motion stops at 5 minutes (wind, rain,
 // a passing shadow shouldn't run a battery camera down). While a person is in view it keeps going
 // up to 10 minutes, and if they are still there a new recording starts straight away.
-const MAX = 10 * 60e3;             // longest single recording, while a person is in view
-const PLAIN_MAX = 5 * 60e3;        // longest with no person seen in the last 2 minutes
+const MAX = (+process.env.HOMECAM_RECORD_MAX_MIN || 10) * 60e3;            // longest single recording, while a person is in view
+const PLAIN_MAX = Math.min(MAX, (+process.env.HOMECAM_RECORD_PLAIN_MIN || 5) * 60e3);   // longest with no person seen in the last 2 minutes
 const PERSON_HOLD = 30e3;          // a person seen this recently counts as motion still going on
 const MIN_BYTES = 60e3;            // anything smaller never got real video
 const DOORBELL_AFTER = 30;         // seconds kept after a doorbell press, at least
 
 let connectFn = null, camsettings = null, onClip = null, hooks = {}, attachedTo = null;
-const FRAME_SECS = 10 * 60;        // look at a picture every second for the whole recording (a person can walk up well after the first motion)
+const FRAME_SECS = MAX / 1000;        // look at a picture every second for the whole recording (a person can walk up well after the first motion)
 let lastError = null, made = 0, lastClip = null;
 const WARM_FILE = path.join(DIR, 'warm-cameras.json');   // cameras whose hub prebuffer this app switched on
 let warmOn = {}; try { warmOn = JSON.parse(fs.readFileSync(WARM_FILE, 'utf8')); } catch {}
