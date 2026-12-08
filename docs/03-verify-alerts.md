@@ -69,7 +69,7 @@ also on the next recording) and ⛶ full view / **Small** back to the small view
 bottom shows the time so far and the length; drag it to move through the recording. These stay on
 screen in full view. The phone's own video controls are switched off, so nothing else pauses or
 restarts the recording, and a long press never opens the phone's Copy / Look Up menu.
-Holding the picture plays at 2× while held, a double tap on the left or right side skips 10 seconds
+Holding the picture plays at 2× while held (the speed button shows 2× meanwhile), a double tap on the left or right side skips 10 seconds
 back or forward, and a double tap in the middle zooms in there (again to zoom back out).
 An update installed while you watch waits until you close the recording.
 
