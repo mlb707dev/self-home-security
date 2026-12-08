@@ -686,6 +686,27 @@ http.createServer(async (req, res) => {
       } catch { json(res, 400, { error: 'bad json' }); }
     });
   }
+  // The neighborhood area editor: the home spot and the saved shape (admins only).
+  if (url.pathname === '/api/around/area' && req.method === 'GET') {
+    if (!admin) return json(res, 403, { error: 'admins only' });
+    return json(res, 200, around.areaInfo());
+  }
+  // Street map pictures for the area editor, fetched and kept by the home computer so phones never
+  // contact the map service. Only tiles near home are served (this is not a general map proxy).
+  const tm = /^\/api\/tile\/(\d{1,2})\/(\d{1,6})\/(\d{1,6})$/.exec(url.pathname);
+  if (tm && req.method === 'GET') {
+    const [z, x, y] = tm.slice(1).map(Number), n = 2 ** z, A = around.areaInfo();
+    if (z < 11 || z > 17 || x >= n || y >= n || A.lat == null) return json(res, 404, { error: 'not found' });
+    const lon = (x + 0.5) / n * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / n))) * 180 / Math.PI;
+    if (around.dist(A.lat, A.lon, lat, lon) > 25) return json(res, 404, { error: 'outside your area' });
+    const f = path.join(HOME, 'homecam', 'tiles', String(z), String(x), y + '.png');
+    const send = b => { res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'private, max-age=604800' }); res.end(b); };
+    try { const st = fs.statSync(f); if (Date.now() - st.mtimeMs < 30 * 864e5) return send(fs.readFileSync(f)); } catch {}
+    return fetch(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`, { headers: { 'user-agent': 'self-led-home-security-dashboard (personal home use; area editor)' }, signal: AbortSignal.timeout(10000) })
+      .then(async r => { if (!r.ok) throw new Error(String(r.status)); const b = Buffer.from(await r.arrayBuffer());
+        fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 }); fs.writeFileSync(f, b); send(b); })
+      .catch(() => { try { send(fs.readFileSync(f)); } catch { json(res, 502, { error: 'map unavailable' }); } });
+  }
   if (url.pathname === '/api/around/history' && req.method === 'GET') {
     return json(res, 200, { items: around.history() });
   }

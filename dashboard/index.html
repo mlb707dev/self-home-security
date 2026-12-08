@@ -952,6 +952,7 @@ function renderAround() {
     location.href = a.dataset.app;
   });
   const afc = $('afclose'); if (afc) afc.onclick = () => { S.aFocus = null; render(); };
+  const aa = $('aarea'); if (aa) aa.onclick = () => openAreaEditor();
   const su = $('asetup'); if (su) su.onclick = () => { S.aSetup = !S.aSetup; S.aMsg = ''; render(); };
   if (S.aSetup) wireAroundSetup(A);
   wireSnoozeLines(S.push, () => { if (S.view === 'around') render(); });
@@ -991,9 +992,104 @@ async function mailPost(body, msg) {
   } catch (e) { S.aMsg = 'Could not save: ' + e.message; }
   if (S.view === 'around') render();
 }
+// ---- your neighborhood area: drawn on a street map, kept only on the home computer ----
+// Drag the dots to shape it, drag the map to move, + and − to zoom. "Start over" makes a circle of
+// the chosen size around home. Nearby incidents must fall inside it (see around.js inside()).
+const MERC = { x: (lon, z) => (lon + 180) / 360 * 256 * 2 ** z, y: (lat, z) => { const s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256 * 2 ** z; },
+  lon: (x, z) => x / (256 * 2 ** z) * 360 - 180, lat: (y, z) => { const n = Math.PI - 2 * Math.PI * y / (256 * 2 ** z); return 180 / Math.PI * Math.atan(Math.sinh(n)); } };
+function circleArea(lat, lon, miles, n) {
+  const km = miles * 1.609344, out = [];
+  for (let i = 0; i < (n || 8); i++) { const a = i / (n || 8) * 2 * Math.PI;
+    out.push([+(lat + Math.cos(a) * km / 111.32).toFixed(4), +(lon + Math.sin(a) * km / (111.32 * Math.cos(lat * Math.PI / 180))).toFixed(4)]); }
+  return out;
+}
+async function openAreaEditor() {
+  let A; try { A = await (await fetch('/api/around/area', { cache:'no-store' })).json(); } catch { A = {}; }
+  if (A.lat == null) { S.aMsg = 'Set your area first (📍 Use this phone\'s location).'; return render(); }
+  const E = { lat:A.lat, lon:A.lon, pts:(A.area || circleArea(A.lat, A.lon, 1.5)).map(p => [...p]), z:14, sel:-1, miles:1.5 };
+  E.cx = MERC.x(E.lon, E.z); E.cy = MERC.y(E.lat, E.z);
+  const bg = document.createElement('div'); bg.className = 'sheetbg areaed';
+  bg.innerHTML = `<div class="sheet" style="padding:12px;max-width:560px">
+    <div class="ctlrow" style="justify-content:space-between;align-items:center;margin:0 0 6px"><b>Your neighborhood area</b><button class="chip" data-ae="cancel">Cancel</button></div>
+    <div class="note" style="margin:0 0 8px">Drag the dots to shape your area. Drag the map to move it. Incidents inside the shape count as nearby.</div>
+    <div class="aemap" style="position:relative;height:min(58vh,460px);overflow:hidden;border-radius:12px;background:#223;touch-action:none;user-select:none;-webkit-user-select:none">
+      <div class="aetiles" style="position:absolute;inset:0"></div><svg class="aesvg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg><div class="aedots" style="position:absolute;inset:0;pointer-events:none"></div>
+      <div style="position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px"><button class="chip" data-ae="zin" aria-label="Zoom in">＋</button><button class="chip" data-ae="zout" aria-label="Zoom out">－</button></div>
+      <div style="position:absolute;left:6px;bottom:4px;font-size:10px;opacity:.8;background:rgba(0,0,0,.45);padding:1px 5px;border-radius:4px">© OpenStreetMap contributors</div>
+    </div>
+    <div class="ctlrow" style="flex-wrap:wrap;margin-top:8px"><button class="chip" data-ae="add">＋ Add a dot</button><button class="chip" data-ae="del">－ Remove selected dot</button></div>
+    <div class="setrow" style="margin-top:6px"><span>Start over as a circle<small class="aemi">1.5 mi around home</small></span><input type="range" class="aerange" min="0.1" max="5" step="0.1" value="1.5" style="width:45%"></div>
+    <div class="ctlrow" style="margin-top:8px"><button class="chip primary" data-ae="save">Save area</button><button class="chip" data-ae="clear" style="color:#ffb4b4">Use a 4 km circle instead</button></div>
+  </div>`;
+  document.body.appendChild(bg);
+  const map = bg.querySelector('.aemap'), tiles = bg.querySelector('.aetiles'), svg = bg.querySelector('.aesvg'), dots = bg.querySelector('.aedots');
+  const W = () => map.clientWidth, H = () => map.clientHeight;
+  const toScr = ([la, lo]) => [MERC.x(lo, E.z) - E.cx + W() / 2, MERC.y(la, E.z) - E.cy + H() / 2];
+  const fromScr = (sx, sy) => [+MERC.lat(sy - H() / 2 + E.cy, E.z).toFixed(5), +MERC.lon(sx - W() / 2 + E.cx, E.z).toFixed(5)];
+  let tileKey = '';
+  const draw = () => {
+    const x0 = Math.floor((E.cx - W() / 2) / 256), x1 = Math.floor((E.cx + W() / 2) / 256), y0 = Math.floor((E.cy - H() / 2) / 256), y1 = Math.floor((E.cy + H() / 2) / 256);
+    const key = [E.z, x0, x1, y0, y1].join(',');
+    if (key !== tileKey) { tileKey = key; let h = '';
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) h += `<img alt="" draggable="false" data-tx="${x}" data-ty="${y}" src="/api/tile/${E.z}/${x}/${y}" style="position:absolute;width:256px;height:256px;filter:brightness(.8) saturate(.8)">`;
+      tiles.innerHTML = h; }
+    tiles.querySelectorAll('img').forEach(im => { im.style.left = (im.dataset.tx * 256 - E.cx + W() / 2) + 'px'; im.style.top = (im.dataset.ty * 256 - E.cy + H() / 2) + 'px'; });
+    const P = E.pts.map(toScr), [hx, hy] = toScr([E.lat, E.lon]);
+    svg.innerHTML = `<polygon points="${P.map(p => p.join(',')).join(' ')}" fill="rgba(90,170,255,.22)" stroke="#5aaaff" stroke-width="2"/><circle cx="${hx}" cy="${hy}" r="9" fill="#2f6fd6" stroke="#fff" stroke-width="2"/>`;
+    dots.innerHTML = P.map(([x, y], i) => `<div data-dot="${i}" style="position:absolute;left:${x - 14}px;top:${y - 14}px;width:28px;height:28px;border-radius:50%;background:${i === E.sel ? '#ffd166' : '#6bb8ff'};border:2px solid #fff;pointer-events:auto;touch-action:none"></div>`).join('');
+  };
+  // one pointer at a time: on a dot it moves the dot, elsewhere it moves the map
+  let drag = null;
+  map.addEventListener('pointerdown', ev => {
+    if (!ev.isPrimary) return;
+    const d = ev.target.closest('[data-dot]'), r = map.getBoundingClientRect();
+    drag = d ? { dot: +d.dataset.dot } : { sx: ev.clientX, sy: ev.clientY, cx: E.cx, cy: E.cy };
+    if (d) { E.sel = drag.dot; draw(); }
+    map.setPointerCapture(ev.pointerId); ev.preventDefault();
+    drag.r = r;
+  });
+  map.addEventListener('pointermove', ev => {
+    if (!drag) return;
+    if (drag.dot != null) { E.pts[drag.dot] = fromScr(ev.clientX - drag.r.left, ev.clientY - drag.r.top); }
+    else { E.cx = drag.cx - (ev.clientX - drag.sx); E.cy = drag.cy - (ev.clientY - drag.sy); }
+    draw();
+  });
+  const up = () => { drag = null; }; map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
+  // show the whole shape (and home): the closest zoom where it fits with a margin
+  const fit = () => { const all = [...E.pts, [E.lat, E.lon]];
+    for (let z = 17; z >= 11; z--) { const xs = all.map(p => MERC.x(p[1], z)), ys = all.map(p => MERC.y(p[0], z));
+      if (Math.max(...xs) - Math.min(...xs) <= W() - 56 && Math.max(...ys) - Math.min(...ys) <= H() - 56 || z === 11) {
+        E.z = z; E.cx = (Math.max(...xs) + Math.min(...xs)) / 2; E.cy = (Math.max(...ys) + Math.min(...ys)) / 2; tileKey = ''; return draw(); } } };
+  const zoom = dz => { const z = Math.min(17, Math.max(11, E.z + dz)); if (z === E.z) return; const f = 2 ** (z - E.z); E.cx *= f; E.cy *= f; E.z = z; tileKey = ''; draw(); };
+  const range = bg.querySelector('.aerange');
+  range.oninput = () => { E.miles = +range.value; bg.querySelector('.aemi').textContent = E.miles + ' mi around home'; E.pts = circleArea(E.lat, E.lon, E.miles); E.sel = -1;
+    fit(); };
+  const close = () => { bg.remove(); };
+  bg.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-ae]'); if (!b) { if (ev.target === bg) close(); return; }
+    const k = b.dataset.ae;
+    if (k === 'cancel') return close();
+    if (k === 'zin') return zoom(1);
+    if (k === 'zout') return zoom(-1);
+    if (k === 'add') { if (E.pts.length >= 30) return; let best = 0, len = -1;   // a new dot in the middle of the longest side
+      E.pts.forEach((p, i) => { const q = E.pts[(i + 1) % E.pts.length], l = Math.hypot(p[0] - q[0], p[1] - q[1]); if (l > len) { len = l; best = i; } });
+      const p = E.pts[best], q = E.pts[(best + 1) % E.pts.length]; E.pts.splice(best + 1, 0, [+((p[0] + q[0]) / 2).toFixed(5), +((p[1] + q[1]) / 2).toFixed(5)]); E.sel = best + 1; return draw(); }
+    if (k === 'del') { if (E.sel < 0 || E.pts.length <= 3) return; E.pts.splice(E.sel, 1); E.sel = -1; return draw(); }
+    if (k === 'save' || k === 'clear') {
+      b.textContent = 'Saving…';
+      const A2 = S.around || {};
+      const body = { weather:A2.weather, news:A2.news, nixle:A2.nixle !== false, chp:A2.chp !== false, quakes:A2.quakes !== false, fires:A2.fires !== false, neighbors:A2.neighbors !== false, nearby:A2.nearby !== false,
+        feeds:A2.feeds || [], links:A2.links || [], localTerms:A2.localTerms || [], ...(k === 'save' ? { area:E.pts } : { clearArea:true }) };
+      close();
+      await aroundSave(body, k === 'save' ? '✅ Area saved. Nearby incidents now have to fall inside it.' : '✅ Back to a 4 km circle around home.');
+    }
+  });
+  requestAnimationFrame(fit);
+}
 function aroundSetup(A) {
   return `<div class="opt" style="display:block">
     <div class="setrow" style="margin:0 0 8px"><span>Your area<small>${A.located ? esc(A.place ? A.place + (A.state ? ', ' + A.state : '') : 'Set') : 'Not set yet'}${A.area ? ' · nearby means your neighborhood area (the same shape as your neighborhood app)' : ''}</small></span><button class="chip primary" id="aloc">📍 Use this phone's location</button></div>
+    ${A.located ? `<div class="setrow" style="margin:0 0 8px"><span>Your neighborhood area<small>${A.area ? 'Your own shape: nearby incidents must be inside it' : 'A 4 km circle around home. Draw your own to match your street, neighborhood or your neighborhood app\'s area.'}</small></span><button class="chip" id="aarea">✏️ ${A.area ? 'Edit area' : 'Draw area'}</button></div>` : ''}
     <h2 class="sec">Only very local</h2>
     <div class="note" style="margin-top:0">News and police posts show only when they name ${A.town ? '<b>' + esc(A.town) + '</b>' : 'your town'}${(A.localTerms || []).length ? ' or ' + A.localTerms.map(t => '<b>' + esc(t) + '</b>').join(', ') : ''}. Add your neighborhood, nearby streets, parks or schools to catch posts that name them.</div>
     ${(A.localTerms || []).map((t, i) => `<div class="zrow"><b>${esc(t)}</b><button class="btn" style="font-size:12px;color:#ffb4b4;padding:0 10px" data-ltrm="${i}">Remove</button></div>`).join('')}
@@ -1318,10 +1414,11 @@ function renderCamSet() {
     ${sw('motion', '🏃 Plain motion', 'Motion where nothing was detected (wind, shadows, rain). Doorbell presses always show.')}
     <h2 class="sec">Recording</h2>
     <div class="setrow"><span>Record on this computer<small>Saves a clip of every motion and doorbell press on this computer, without the maker's cloud plan. Battery cameras wake for each clip, so their battery runs down a little faster.</small></span><button class="switch ${Z.record !== false ? 'on' : ''}" id="csrec" aria-label="Record on this computer"></button></div>
+    ${(() => { const dv = (S.devices || []).find(x => x.name === name); return dv && dv.battery == null ? `<div class="setrow"><span>Keep stream on<small>Catches the seconds before motion: the camera hub keeps the last few seconds of video, so every recording starts the "Before the event" time earlier. Uses a steady stream from this camera all day (about as much data as leaving live view open). Wired cameras only.</small></span><button class="switch ${Z.warm ? 'on' : ''}" id="cswarm" aria-label="Keep stream on"></button></div>` : ''; })()}
     ${(() => { const others = ordered(S.devices).map(d => d.name).concat(Object.keys((S.camsets && S.camsets.cameras) || {})).filter((n, i, a) => n !== name && a.indexOf(n) === i); return others.length ? `<div class="setrow" style="flex-wrap:wrap"><span>Also record<small>When this camera sees something, record these too, e.g. the driveway camera that sees the same visitor arrive. Shown in the timeline as linked.</small></span><span class="seg" style="flex-wrap:wrap">${others.map(n => `<button data-also="${esc(n)}" class="${(Z.also || []).includes(n) ? 'on' : ''}">${esc(n)}</button>`).join('')}</span></div>` : ''; })()}
     <div class="setrow"><span>Before the event</span>${seg('before', (S.camsets && S.camsets.before) || [0, 5, 10, 15, 30], v => v + 's')}</div>
     <div class="setrow"><span>After the event</span>${seg('after', (S.camsets && S.camsets.after) || [5, 10, 15, 30, 60, 120], v => v >= 60 ? v / 60 + 'm' : v + 's')}</div>
-    <div class="note">Used for clips this computer records ("before" needs a camera that streams all the time; cloud and battery cameras start recording when motion starts). Recordings kept by ${esc(MAKER_APP)} follow that app's own length setting. Motion sensitivity and motion zones on the camera itself are also set there.</div>
+    <div class="note">Used for clips this computer records ("before" needs "Keep stream on"; battery cameras start recording when they wake, a few seconds after motion starts). Recordings kept by ${esc(MAKER_APP)} follow that app's own length setting. Motion sensitivity and motion zones on the camera itself are also set there.</div>
     <div class="savebar"><label style="display:flex;align-items:center;gap:10px;margin:0 2px 10px;font-size:14px"><input type="checkbox" id="csall" style="width:20px;height:20px;accent-color:var(--blue)" ${S.csAll ? 'checked' : ''}> <span>Apply to all cameras<small style="display:block;color:var(--mid);font-size:12px">Sensitivity, timeline, recording. Zones stay per camera.</small></span></label><button class="big-btn red" id="cssave" style="background:var(--blue)">${S.csAll ? 'Save for all cameras' : 'Save settings'}</button><div id="csmsg">${S.csMsg ? `<div class="note" style="margin:0">${esc(S.csMsg)}</div>` : ''}</div></div>`;
   paintZones();
   $('back').onclick = () => { if (S.csDirty && !confirm('Leave without saving these changes?')) return; S.csDirty = false; S.view = 'camsets'; S.zs = null; S.zdraw = null; S.csMsg = ''; window.scrollTo(0, 0); render(); };
@@ -1336,6 +1433,7 @@ function renderCamSet() {
     Z[k] = k === 'sensitivity' ? b.dataset[k] : +b.dataset[k]; S.csDirty = true; S.csMsg = ''; renderCamSet(); }));
   document.querySelectorAll('[data-also]').forEach(b => b.onclick = () => { const n = b.dataset.also, a = Z.also || []; Z.also = a.includes(n) ? a.filter(x => x !== n) : [...a, n]; S.csDirty = true; S.csMsg = ''; renderCamSet(); });
   $('csrec').onclick = () => { Z.record = Z.record === false; S.csDirty = true; S.csMsg = ''; renderCamSet(); };
+  if ($('cswarm')) $('cswarm').onclick = () => { Z.warm = !Z.warm; S.csDirty = true; S.csMsg = ''; renderCamSet(); };
   document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { Z.show[b.dataset.show] = !Z.show[b.dataset.show]; S.csDirty = true; S.csMsg = ''; renderCamSet(); });
   $('csall').onchange = e => { S.csAll = e.target.checked; renderCamSet(); };
   $('cssave').onclick = async () => {

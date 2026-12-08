@@ -110,12 +110,26 @@ The home computer fetches everything, so phones never contact these sites.
 7. Optional: forward local police or city alert texts from your phone (the steps are on the
    setup screen).
 
-**Your own neighborhood shape (optional).** By default "nearby" means a circle of about 4 km
-around home. If your neighborhood app lets you draw your area (most do), the same shape can be
-used instead: add `"area": [[lat, lon], [lat, lon], ...]` (3 to 30 corners, each within 15 km of
-home) to `~/homecam/around.json` on the home computer. Nearby incidents then have to fall inside
-it. The setup screen shows when a shape is in use. Like the location, it never leaves the home
-computer.
+**Your own neighborhood area (optional).** By default "nearby" means a circle of about 4 km
+around home. To draw your own, open Around you → setup → **Your neighborhood area** → **✏️ Draw area**:
+- A map of your neighborhood opens with the current area on it. Drag the dots to move the edges,
+  **＋ Add a dot** puts a new dot in the middle of the longest side, **－ Remove selected dot**
+  deletes the one you tapped (3 to 30 dots, each within 15 km of home). Zoom with the map's
+  zoom buttons and drag the map to look around.
+- Or start from a circle: pick its size (0.1 to 5 miles) and adjust from there.
+- **Save area** keeps the shape; **Use a 4 km circle instead** goes back to the default.
+
+Nearby incidents then have to fall inside the area. The map pictures come from OpenStreetMap
+(© OpenStreetMap contributors) through the home computer, which asks only for your
+neighborhood's tiles and keeps them 30 days, so your phone never contacts the map service. The
+shape is kept only on the home computer (`~/homecam/around.json`, `"area"`).
+
+**Police posts from a neighboring town.** When the area reaches into another town, that town's
+police and city alerts (Nixle or similar) are read too, and a post is kept only when it names a
+street inside your area ("…on Oak St" when Oak St is inside it). Once per area, the home computer
+looks up which towns and street names fall inside it from OpenStreetMap (a public Overpass
+server, with two backups; it can take a minute or two) and keeps the answer in
+`~/homecam/around-places.json`. Switch it off with `"nearby": false` in `around.json`.
 
 The feed refreshes every minute while it is open. Weather is checked every minute and the other
 sources about every 5 minutes.

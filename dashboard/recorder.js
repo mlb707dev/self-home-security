@@ -4,6 +4,9 @@
 // on-device labels, timeline and the archive drive. Nothing depends on the maker's cloud plan.
 //  - Cloud and battery cameras take a few seconds to wake, so the first seconds of an event can
 //    be missed; cameras that stream all the time don't have that gap.
+//  - A wired camera can keep its stream on ("Keep stream on" in Camera settings): the camera hub
+//    then holds the last seconds of video, and each recording starts the camera's "before" seconds
+//    before the motion. Costs a steady stream from the camera all day. Not for battery cameras.
 //  - Each camera can be switched off in Camera settings ("Record on this computer"), e.g. to
 //    spare a battery camera. HOMECAM_RECORD=0 turns the recorder off entirely.
 const fs = require('fs');
@@ -20,6 +23,8 @@ const DOORBELL_AFTER = 30;         // seconds kept after a doorbell press, at le
 let connectFn = null, camsettings = null, onClip = null, hooks = {}, attachedTo = null;
 const FRAME_SECS = MAX / 1000;    // look at a picture every second for the whole recording (a person can walk up well after the first motion)
 let lastError = null, made = 0, lastClip = null;
+const WARM_FILE = path.join(DIR, 'warm-cameras.json');   // cameras whose hub prebuffer this app switched on
+let warmOn = {}; try { warmOn = JSON.parse(fs.readFileSync(WARM_FILE, 'utf8')); } catch {}
 const active = new Map();          // camera id -> recording
 const byName = new Map();          // camera name -> device (for linked cameras)
 const listeners = [];
@@ -32,6 +37,33 @@ const run = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { timeo
 
 function wants(name) {
   try { return camsettings.get(name).record !== false; } catch { return true; }
+}
+function isBattery(c, id) { try { return typeof c.systemManager.getSystemState()[id].batteryLevel?.value === 'number'; } catch { return false; } }
+// Seconds of video from before the event, for a camera whose stream is kept on; 0 otherwise.
+function preSecs(c, dev) {
+  let s = {}; try { s = camsettings.get(dev.name); } catch {}
+  return s.warm && s.record !== false && !isBattery(c, dev.id) && warmOn[dev.name] ? Math.max(0, +s.before || 0) : 0;
+}
+// Turns the camera hub's prebuffer on for cameras set to "Keep stream on", and off again only for
+// cameras this app switched on (a prebuffer the owner set up in the hub by hand is left alone).
+async function syncWarm(c) {
+  const sm = c.systemManager;
+  for (const id of Object.keys(sm.getSystemState())) {
+    const dev = sm.getDeviceById(id);
+    if (!dev || !(dev.interfaces || []).includes('VideoCamera') || !(dev.interfaces || []).includes('Settings')) continue;
+    let s = {}; try { s = camsettings.get(dev.name); } catch {}
+    const want = !!(s.warm && s.record !== false && !isBattery(c, id));
+    if (!want && !warmOn[dev.name]) continue;
+    try {
+      const st = (await dev.getSettings()).find(x => x.key === 'prebuffer:enabledStreams'); if (!st) continue;
+      const on = Array.isArray(st.value) && st.value.length > 0;
+      if (want && !on && (st.choices || []).length) { await dev.putSetting('prebuffer:enabledStreams', [st.choices[0]]); warmOn[dev.name] = Date.now(); }
+      else if (want && on && !warmOn[dev.name]) warmOn[dev.name] = Date.now();
+      else if (!want && warmOn[dev.name]) { if (on) await dev.putSetting('prebuffer:enabledStreams', []); delete warmOn[dev.name]; }
+      else continue;
+      fs.writeFileSync(WARM_FILE, JSON.stringify(warmOn), { mode: 0o600 });
+    } catch (e) { lastError = `${dev.name}: keep stream on: ${String(e.message || e).slice(0, 120)}`; }
+  }
 }
 function afterSecs(name, doorbell) {
   let a = 30; try { a = camsettings.get(name).after; } catch {}
@@ -55,7 +87,8 @@ async function begin(dev, kind, source) {
   active.set(id, rec);
   try {
     const c = await connectFn();
-    const mo = await dev.getVideoStream({ video: { codec: 'h264' } });
+    rec.pre = preSecs(c, dev) * 1000;   // a warm camera hands over the seconds before the event too
+    const mo = await dev.getVideoStream(rec.pre ? { video: { codec: 'h264' }, prebuffer: rec.pre } : { video: { codec: 'h264' } });
     const input = await c.mediaManager.convertMediaObjectToJSON(mo, 'x-scrypted/x-ffmpeg-input');
     const ffmpeg = await c.mediaManager.getFFmpegPath();
     rec.ffmpeg = ffmpeg;
@@ -136,14 +169,15 @@ async function finish(rec) {
   let size = 0; try { size = fs.statSync(rec.file).size; } catch {}
   if (size < MIN_BYTES) { fs.rmSync(rec.file, { force: true }); if (rec.err) lastError = `${rec.name}: ${rec.err.trim().slice(0, 160)}`; return; }
   // The clip starts at its first real frame (see clockFirstFrame). A camera already streaming
-  // can hand over a few seconds from before the event; never more than 5.
+  // can hand over a few seconds from before the event: never more than 5, or for a warm camera
+  // its "before" time plus up to 10 s back to the hub's last full picture (keyframe).
   const end = rec.stopAt || Date.now();
   if (!rec.firstFrame && (rec.clockReadings || []).length) rec.firstFrame = middle(rec.clockReadings);   // a short recording
-  const start = rec.firstFrame ? Math.min(rec.firstData || Infinity, Math.max(rec.trigger - 5e3, rec.firstFrame)) : (rec.firstData || rec.trigger);
+  const start = rec.firstFrame ? Math.min(rec.firstData || Infinity, Math.max(rec.trigger - (rec.pre ? rec.pre + 10e3 : 5e3), rec.firstFrame)) : (rec.firstData || rec.trigger);
   console.log(new Date().toISOString(), 'recorded', rec.name, rec.kind, `video from +${((start - rec.trigger) / 1000).toFixed(1)}s`, rec.source ? 'linked' : '');
   const clipId = String(start) + String(Math.floor(Math.random() * 900) + 100);   // numeric, like the maker's clip ids
   const thumb = rec.file.replace(/\.mp4$/, '.jpg');
-  try { await run(rec.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-ss', '1.5', '-i', rec.file, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '5', '-y', thumb]); } catch {}
+  try { await run(rec.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-ss', String(Math.max(1.5, (rec.trigger - start) / 1000 + 1.5)), '-i', rec.file, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '5', '-y', thumb]); } catch {}
   const dur = Math.max(1000, end - start);
   onClip(clipId, { camera: rec.name, start, dur, kind: rec.kind === 'ding' ? 'ding' : rec.kind === 'linked' ? 'on_demand_link' : 'motion', labels: {}, at: Date.now(), own: true }, rec.file, fs.existsSync(thumb) ? thumb : null);
   made++; lastClip = Date.now(); lastError = null;
@@ -172,11 +206,12 @@ async function attach() {
 function start(connect, settings, clipHandler, eventHooks) {
   if (process.env.HOMECAM_RECORD === '0') return;
   connectFn = connect; camsettings = settings; onClip = clipHandler; hooks = eventHooks || {};
-  attach(); setInterval(attach, 60e3);
+  const tick = async () => { await attach(); try { await syncWarm(await connectFn()); } catch {} };
+  tick(); setInterval(tick, 60e3);
 }
 
 function status() {
-  return { on: !!connectFn, recording: [...active.values()].map(r => r.name), made, lastClip, lastError };
+  return { on: !!connectFn, recording: [...active.values()].map(r => r.name), warm: Object.keys(warmOn), made, lastClip, lastError };
 }
 
 // Record one camera now, as if it saw motion that ended right away (tests, and a future "record now" button).

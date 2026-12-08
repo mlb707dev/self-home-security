@@ -21,7 +21,8 @@ const DIR = process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam');
 const FILE = path.join(DIR, 'around.json');
 const INBOX = path.join(DIR, 'around-inbox.json');
 const mail = require('./around-mail');   // Nextdoor / Ring Neighbors emails (see around-mail.js)
-const HIST = path.join(DIR, 'around-history.json');   // every post ever seen, kept a year
+const HIST = path.join(DIR, 'around-history.json');
+const PLACES = path.join(DIR, 'around-places.json');   // towns and street names inside the area, from OpenStreetMap   // every post ever seen, kept a year
 const UA = 'self-led-home-security-dashboard (personal home use)';
 const TTL = 60e3;
 const SRC_TTL = { weather: 60e3, news: 5 * 60e3, nixle: 5 * 60e3, feed: 5 * 60e3, chp: 60e3, quakes: 5 * 60e3, fires: 10 * 60e3 };
@@ -35,7 +36,7 @@ async function source(key, ttl, fn) {
 let cache = { at: 0, data: null }, pending = null, gen = 0;   // gen: bumped on every change, so an older fetch never overwrites it
 
 function readCfg() {
-  const D = { weather: true, news: false, nixle: true, chp: true, quakes: true, fires: true, neighbors: true, feeds: [], links: [] };
+  const D = { weather: true, news: false, nixle: true, chp: true, quakes: true, fires: true, neighbors: true, nearby: true, feeds: [], links: [] };
   try { return { ...D, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; }
   catch { return D; }
 }
@@ -53,7 +54,7 @@ function localTerms(cfg) {
 }
 const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function isLocal(i, terms) {
-  if (i.km != null) return true;   // already chosen by distance from the home's area
+  if (i.km != null || i.near) return true;   // already chosen by distance, or by a street inside the area
   if (!['news', 'official'].includes(i.kind) || !terms.length) return true;
   const t = `${i.title} ${i.detail || ''} ${i.kind === 'official' ? i.source || '' : ''}`;
   return terms.some(w => new RegExp('(^|[^\\p{L}])' + esc(w) + '($|[^\\p{L}])', 'iu').test(t));
@@ -77,6 +78,7 @@ async function setConfig(input) {
     quakes: input.quakes !== false,
     fires: input.fires !== false,
     neighbors: input.neighbors !== false,
+    nearby: input.nearby !== false,
     feeds: (Array.isArray(input.feeds) ? input.feeds : cur.feeds).slice(0, 10)
       .map(f => ({ name: String(f && f.name || '').replace(/[^\p{L}\p{N} .,'&()-]/gu, '').trim().slice(0, 40), url: okUrl(f && f.url) }))
       .filter(f => f.url).map(f => ({ ...f, name: f.name || new URL(f.url).hostname })),
@@ -106,7 +108,7 @@ async function setConfig(input) {
   cache = { at: 0, data: null }; srcCache.clear(); gen++;
   return publicCfg(cfg);
 }
-const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, nixle: c.nixle !== false, chp: c.chp !== false, quakes: c.quakes !== false, fires: c.fires !== false, area: !!validArea(c.area, c.lat, c.lon), neighbors: c.neighbors !== false, localTerms: c.localTerms || [], town: townWord(c.place) || null, feeds: c.feeds, links: (c.links || []).map(l => ({ ...l, app: okApp(l.app) || undefined })), texts: readInbox().length });
+const publicCfg = c => ({ located: c.lat != null, place: c.place || null, state: c.state || null, weather: c.weather, news: c.news, nixle: c.nixle !== false, chp: c.chp !== false, quakes: c.quakes !== false, fires: c.fires !== false, area: !!validArea(c.area, c.lat, c.lon), nearby: c.nearby !== false, nearbyTowns: (readPlaces(c) || {}).towns || [], neighbors: c.neighbors !== false, localTerms: c.localTerms || [], town: townWord(c.place) || null, feeds: c.feeds, links: (c.links || []).map(l => ({ ...l, app: okApp(l.app) || undefined })), texts: readInbox().length });
 
 // ---- forwarded alert texts ----
 function readInbox() { try { return JSON.parse(fs.readFileSync(INBOX, 'utf8')); } catch { return []; } }
@@ -247,6 +249,19 @@ async function build() {
     return parseNixle(html.slice(0, 3e6));
   }).then(x => items.push(...x)).catch(e => errors.push('police and city alerts: ' + e.message)));
   const here = cfg.lat != null;
+  // police posts from neighboring towns the area reaches into, kept only when they name a street inside it
+  if (cfg.nearby !== false && cfg.nixle !== false && cfg.state && validArea(cfg.area, cfg.lat, cfg.lon)) jobs.push(source('nearby', SRC_TTL.nixle, async () => {
+    const p = places(cfg); if (!p) return [];
+    const re = streetPattern(p.streets), out = [];
+    if (!re) return out;
+    for (const town of p.towns.filter(t => townWord(t).toLowerCase() !== townWord(cfg.place).toLowerCase()).slice(0, 3)) {
+      const slug = town.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      let html = ''; try { html = await (await get(`https://local.nixle.com/city/${cfg.state.toLowerCase()}/${slug}/`, 'text/html')).text(); } catch { continue; }
+      for (const i of parseNixle(html.slice(0, 3e6))) { const m = `${i.title} ${i.detail || ''}`.match(re);
+        if (m) out.push({ ...i, detail: `${town} · names ${m[0]}, inside your area`, near: true }); }
+    }
+    return out;
+  }).then(x => items.push(...x)).catch(e => errors.push('neighboring towns: ' + e.message)));
   if (here && cfg.chp !== false && /^ca$/i.test(cfg.state || '')) jobs.push(source('chp', SRC_TTL.chp, async () => {
     const xml = await (await get('https://media.chp.ca.gov/sa_xml/sa.xml', 'application/xml, text/xml')).text();
     return parseChp(xml.slice(0, 5e6), cfg.lat, cfg.lon, CHP_KM, validArea(cfg.area, cfg.lat, cfg.lon));
@@ -351,4 +366,63 @@ function safety(i) {
   return m ? m[0].toLowerCase() : null;
 }
 
-module.exports = { inside, validArea, feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed, parseNixle, parseChp, safety, alertWhy, history, markAlerted };
+// ---- the area's towns and streets (OpenStreetMap, asked once per shape by the home computer) ----
+// Police posts from a neighboring town that the area reaches into are kept only when they name a
+// street inside the area: "Police: shots fired on Oak St" when Oak St is inside it.
+function readPlaces(c) {
+  try { const p = JSON.parse(fs.readFileSync(PLACES, 'utf8')); return p.key === JSON.stringify(validArea(c.area, c.lat, c.lon)) ? p : null; } catch { return null; }
+}
+let placesBusy = null, placesFailAt = 0;
+// public OpenStreetMap query servers, tried in turn (the main one is often at capacity)
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+async function overpass(q) {
+  let last;
+  for (const u of OVERPASS) {
+    try {
+      const r = await fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q),
+        headers: { 'user-agent': UA, 'content-type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(120000) });
+      if (!r.ok) throw new Error('map lookup ' + r.status);
+      const j = await r.json(); if (Array.isArray(j.elements)) return j.elements;
+      throw new Error('map lookup gave no answer');
+    } catch (e) { last = e; }
+  }
+  throw last;
+}
+// Never makes the feed wait: answers from the saved file, otherwise starts the lookup in the
+// background (two small requests; the free map service can take a minute) and answers null.
+function places(c) {
+  const area = validArea(c.area, c.lat, c.lon); if (!area) return null;
+  const have = readPlaces(c); if (have) return have;
+  if (placesBusy || Date.now() - placesFailAt < 30 * 60e3) return null;
+  placesBusy = (async () => {
+    const poly = area.map(p => p[0] + ' ' + p[1]).join(' ');
+    const t = await overpass(`[out:json][timeout:90];(${[...area, [c.lat, c.lon]].map(p => `is_in(${p[0]},${p[1]});`).join('')});area._["boundary"="administrative"]["admin_level"="8"];out tags;`);
+    const w = await overpass(`[out:json][timeout:90];way["highway"]["name"](poly:"${poly}");out tags;`);
+    const towns = [...new Set(t.map(e => String((e.tags || {}).name || '')).filter(Boolean))].slice(0, 5);
+    const streets = [...new Set(w.map(e => String((e.tags || {}).name || '')).filter(n => n.length > 3))].slice(0, 800);
+    const p = { key: JSON.stringify(area), towns, streets, at: Date.now() };
+    fs.writeFileSync(PLACES + '.tmp', JSON.stringify(p), { mode: 0o600 }); fs.renameSync(PLACES + '.tmp', PLACES);
+    srcCache.delete("nearby"); gen++; feed(true).catch(() => {});
+  })().catch(e => { placesFailAt = Date.now(); console.error(new Date().toISOString(), 'area map lookup:', e.message); })
+    .finally(() => { placesBusy = null; });
+  return null;
+}
+// One pattern for every street in the area, matching the ways posts write them ("Oak Street",
+// "Oak St", "E Tabor Ave", "East Tabor Avenue"). A name with no street word needs two words.
+const SUFFIX = { street: 'st', avenue: 'ave', boulevard: 'blvd', road: 'rd', drive: 'dr', lane: 'ln', court: 'ct', way: 'way', place: 'pl', circle: 'cir',
+  parkway: 'pkwy', highway: 'hwy', terrace: 'ter', trail: 'trl', loop: 'loop', square: 'sq' };
+const DIRS = { north: 'n', south: 's', east: 'e', west: 'w' };
+function streetPattern(streets) {
+  const alts = new Set();
+  for (const n of streets) {
+    let w = n.trim().split(/\s+/); if (DIRS[w[0].toLowerCase()] || /^[nsew]\.?$/i.test(w[0])) w = w.slice(1);
+    const last = w[w.length - 1].toLowerCase().replace(/\.$/, ''), full = Object.keys(SUFFIX).find(k => k === last || SUFFIX[k] === last);
+    const base = (full ? w.slice(0, -1) : w).join(' ');
+    if (!base || (!full && w.length < 2) || base.length < 3) continue;
+    alts.add(esc(base).replace(/ /g, '\\s+') + (full ? '\\s+(' + full + '|' + SUFFIX[full] + ')\\.?' : ''));
+  }
+  return alts.size ? new RegExp('\\b(' + [...alts].join('|') + ')\\b', 'i') : null;
+}
+// The home spot (rounded) and the neighborhood shape, for the area editor (admins only).
+const areaInfo = () => { const c = readCfg(); return { lat: c.lat != null ? c.lat : null, lon: c.lon != null ? c.lon : null, area: validArea(c.area, c.lat, c.lon) }; };
+module.exports = { inside, validArea, areaInfo, dist, streetPattern, feed, setConfig, addText, config: () => publicCfg(readCfg()), parseFeed, parseNixle, parseChp, safety, alertWhy, history, markAlerted };
