@@ -335,12 +335,12 @@ async function build() {
   const where = nearMatcher(cfg), strict = !!validArea(cfg.area, cfg.lat, cfg.lon);
   for (const i of items) if (i.kind === 'official' && !i.near && i.km == null && i.source !== 'CHP') {
     const w = where(`${i.title} ${i.detail || ''}`); if (w) { i.near = true; i.detail = `${i.detail ? i.detail + ' · ' : ''}names ${w}, inside your area`; } }
-  // Newest first, like a social feed, and only very local. Official alerts are rare, so they stay
-  // for 30 days; news two weeks; the rest a week.
-  const weekAgo = Date.now() - 7 * 864e5, twoWeeks = Date.now() - 14 * 864e5, monthAgo = Date.now() - 30 * 864e5;
+  // Newest first, like a social feed, and only very local. Latest is the past week for every
+  // source (weather warnings while active); older posts are in All history for a year.
+  const weekAgo = Date.now() - 7 * 864e5;
   const seen = new Set(), terms = [...new Set([...localTerms(cfg), ...(((readPlaces(cfg) || {}).towns) || []).map(t => townWord(t).toLowerCase())])];
   for (const i of items) i.topic = i.topic || topicOf(i);
-  const list = items.filter(i => isLocal(i, terms, strict) && !(i.kind === 'news' && ['Community', 'Pets'].includes(i.topic)) && (i.kind === 'alert' || !i.time || i.time > (i.kind === 'official' ? monthAgo : i.kind === 'news' ? twoWeeks : weekAgo)) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
+  const list = items.filter(i => isLocal(i, terms, strict) && !(i.kind === 'news' && ['Community', 'Pets'].includes(i.topic)) && (i.kind === 'alert' || !i.time || i.time > weekAgo) && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
     .sort((a, b) => (b.time || 0) - (a.time || 0))
     .slice(0, 80);
   try { remember(list); } catch (e) { errors.push('history: ' + e.message); }

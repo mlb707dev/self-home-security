@@ -158,6 +158,8 @@ shows in the feed and in Alert history.
 Notifications, choose 1 hour, until 7 AM, 1 day or 1 week. Only neighborhood alerts pause on that
 phone. Doorbell, people and motion alerts keep coming.
 
+**Latest** shows the past week from every source (severe weather while the warning is active).
+
 **All history.** Every post the home computer has seen is kept for a year, alerts on or off. Open
 Around you → **All history** to search everything, or filter it to safety posts, posts that alerted
 phones, police and city, news, weather, texts or feeds. It is stored in
