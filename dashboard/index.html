@@ -120,7 +120,11 @@
   .sheetbg.center { align-items:center; padding:12px; box-sizing:border-box; }
   .sheetbg.center .sheet { border-radius:18px; transition:transform .2s ease, opacity .2s ease; touch-action:none; }
   .grab { width:40px; height:5px; border-radius:3px; background:#3a4150; margin:-6px auto 10px; }
-  .holdlayer { position:absolute; left:0; right:0; top:52px; bottom:64px; z-index:2; -webkit-touch-callout:none; touch-action:none; }
+  .holdlayer { position:absolute; left:0; right:0; top:52px; bottom:44px; z-index:2; -webkit-touch-callout:none; touch-action:none; }
+  .player, .player * { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  .player video::-webkit-media-controls, .player video::-webkit-media-controls-start-playback-button { display:none !important; -webkit-appearance:none; }
+  .vscrub { position:absolute; left:8px; right:8px; bottom:6px; z-index:4; display:flex; gap:8px; align-items:center; color:#fff; font-size:12px; font-variant-numeric:tabular-nums; background:rgba(0,0,0,.55); border-radius:16px; padding:2px 10px; }
+  .vscrub input { flex:1; min-width:0; accent-color:#4f8cff; height:28px; margin:0; } .bigview .vscrub { bottom:max(12px, env(safe-area-inset-bottom)); }
   .vwrap { position:relative; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
   .speed { position:absolute; top:10px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.7); color:#fff; font-weight:800; border-radius:999px; padding:4px 12px; font-size:14px; display:none; pointer-events:none; }
   .speed.on { display:block; }
@@ -1395,6 +1399,9 @@ function videoControls(v, soundBtn, speedEl, layer) {
     }
   };
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(x => layer.addEventListener(x, up));
+  // Keep the chosen speed: phones put it back to 1× when a recording loads, starts or seeks.
+  const keepRate = () => { const want = fast ? 2 : +(v.dataset.rate || 1); if (v.playbackRate !== want) { v.defaultPlaybackRate = want; v.playbackRate = want; } };
+  ['loadedmetadata', 'canplay', 'play', 'playing', 'seeked', 'ratechange'].forEach(x => v.addEventListener(x, keepRate));
   layer.addEventListener('contextmenu', e => e.preventDefault());
 }
 // Swipe the sheet down to close it.
@@ -1430,7 +1437,6 @@ function zoomable(box, area, getTarget, key, opts) {
     G.t.style.transformOrigin = '0 0'; G.t.style.transform = st.s > 1 ? `translate(${st.x}px, ${st.y}px) scale(${st.s})` : '';
     const b = btn(); b.hidden = st.s === 1; b.textContent = st.s === 1 ? '1×' : `${st.s.toFixed(1)}× · reset`;
     box.style.touchAction = st.s > 1 || opts.noScroll ? 'none' : 'pan-y';
-    if (opts.noScroll) G.t.controls = st.s === 1;   // recording: the video's own bar would zoom off-screen, so it hides until 1×
     if (key) S.zoomAt[key] = st;
   };
   box._zoomApply = apply;
@@ -1474,8 +1480,9 @@ function openClip(e, set, start) {
     <div class="recbadge">⏺ RECORDING · not live</div>
     <h3 id="vtitle"></h3><p id="vsub"></p>
     ${set.length > 1 ? `<div class="camtabs">${set.map((x, i) => `<button class="tog" data-i="${i}">${esc(x.camera)}</button>`).join('')}</div>` : ''}
-    <div class="vwrap"><video id="vid" controls playsinline autoplay muted preload="auto"></video><div class="holdlayer" id="vlayer"></div><div class="speed" id="vspeed">2× ▶▶</div>
-      <div class="vbar"><button id="vpp" aria-label="Pause">⏸</button><button id="v2x" aria-label="Double speed">2×</button><button id="vbig" aria-label="Full view">⛶</button></div></div>
+    <div class="vwrap"><video id="vid" playsinline autoplay muted preload="auto" disableremoteplayback x-webkit-airplay="deny"></video><div class="holdlayer" id="vlayer"></div><div class="speed" id="vspeed">2× ▶▶</div>
+      <div class="vscrub" id="vscrub"><span id="vcur">0:00</span><input type="range" id="vseek" min="0" max="1000" step="1" value="0" aria-label="Position"><span id="vdur">0:00</span></div>
+      <div class="vbar"><button id="vpp" aria-label="Pause">⏸</button><button id="v2x" aria-label="Speed 1×, tap for 2×">1×</button><button id="vbig" aria-label="Full view">⛶</button></div></div>
     <div class="ctlrow"><button class="tog" id="vsound">🔇 Sound off</button><button class="tog" id="vfull">⛶ Full screen</button>${navigator.share ? '<button class="tog" id="vshare">⤴ Share</button>' : ''}<span class="note" style="margin:0;padding:6px 10px">Tap to pause · hold for 2× · pinch or double-tap the middle to zoom · double-tap a side to skip 10 s · swipe down to close</span></div>
     <div id="vmsg" class="note" style="margin-top:8px">Loading the recording…</div>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="big-btn dark" id="vcam" style="margin:0"></button><button class="big-btn dark" id="vclose" style="margin:0">Close</button></div></div>`;
@@ -1498,11 +1505,18 @@ function openClip(e, set, start) {
   // On-picture buttons, also in full view: play/pause, 2× (stays on until tapped again), full/small view.
   const vw = v.parentElement, pp = $('vpp'), x2 = $('v2x'), big = $('vbig');
   // 'Small' is a plain word: the 'restore' symbol shows as an empty box on many phones.
-  const paintBar = () => { pp.textContent = v.paused ? '▶' : '⏸'; x2.classList.toggle('on', v.dataset.rate === '2');
+  const paintBar = () => { pp.textContent = v.paused ? '▶' : '⏸'; const r2 = v.dataset.rate === '2'; x2.classList.toggle('on', r2); x2.textContent = r2 ? '2×' : '1×'; x2.setAttribute('aria-label', r2 ? 'Speed 2×, tap for normal speed' : 'Speed 1×, tap for 2×');
     const full = vw.classList.contains('bigview') || !!(document.fullscreenElement || document.webkitFullscreenElement); big.textContent = full ? 'Small' : '⛶'; big.setAttribute('aria-label', full ? 'Small view' : 'Full view'); };
-  [pp, x2, big].forEach(b => { b.addEventListener('pointerdown', ev => ev.stopPropagation()); });
+  [pp, x2, big, $('vscrub')].forEach(b => { b.addEventListener('pointerdown', ev => ev.stopPropagation()); });
+  // Own position bar (the phone's built-in one is off): time so far, drag to move, length.
+  const mmss = t => isFinite(t) ? Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0') : '0:00';
+  let seeking = false; const seek = $('vseek');
+  const paintPos = () => { if (seeking) return; const d = v.duration; seek.value = isFinite(d) && d ? Math.round(v.currentTime / d * 1000) : 0; $('vcur').textContent = mmss(v.currentTime); $('vdur').textContent = mmss(d); };
+  ['timeupdate', 'loadedmetadata', 'durationchange', 'seeked'].forEach(x => v.addEventListener(x, paintPos));
+  seek.addEventListener('input', () => { seeking = true; const d = v.duration; if (isFinite(d)) { v.currentTime = seek.value / 1000 * d; $('vcur').textContent = mmss(v.currentTime); } });
+  seek.addEventListener('change', () => { seeking = false; paintPos(); });
   pp.onclick = ev => { ev.stopPropagation(); v.paused ? v.play().catch(() => {}) : v.pause(); };
-  x2.onclick = ev => { ev.stopPropagation(); v.dataset.rate = v.dataset.rate === '2' ? '1' : '2'; v.playbackRate = +v.dataset.rate; if (v.paused) v.play().catch(() => {}); paintBar(); };
+  x2.onclick = ev => { ev.stopPropagation(); v.dataset.rate = v.dataset.rate === '2' ? '1' : '2'; v.defaultPlaybackRate = v.playbackRate = +v.dataset.rate; if (v.paused) v.play().catch(() => {}); paintBar(); };
   big.onclick = ev => { ev.stopPropagation(); fullScreen(v); setTimeout(paintBar, 50); setTimeout(paintBar, 800); };
   ['play', 'pause', 'ratechange'].forEach(x => v.addEventListener(x, paintBar));
   new MutationObserver(paintBar).observe(vw, { attributes:true, attributeFilter:['class'] });

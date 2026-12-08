@@ -63,8 +63,12 @@ recorded and listed in the app. A snoozed item shows **Resume** in Notifications
 
 ## Watching a recording
 
-Tap the picture to pause or play. The buttons on the picture are ⏸/▶, **2×** (stays on until
-tapped again) and ⛶ full view / **Small** back to the small view; they stay on screen in full view.
+Tap the picture to pause or play. The buttons on the picture are ⏸/▶, the speed button (it shows
+the speed playing now: **1×**, or **2×** in blue; tap to switch, and it stays until tapped again,
+also on the next recording) and ⛶ full view / **Small** back to the small view. The bar along the
+bottom shows the time so far and the length; drag it to move through the recording. These stay on
+screen in full view. The phone's own video controls are switched off, so nothing else pauses or
+restarts the recording, and a long press never opens the phone's Copy / Look Up menu.
 Holding the picture plays at 2× while held, a double tap on the left or right side skips 10 seconds
 back or forward, and a double tap in the middle zooms in there (again to zoom back out).
 An update installed while you watch waits until you close the recording.
