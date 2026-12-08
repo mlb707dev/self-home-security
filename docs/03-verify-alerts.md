@@ -62,14 +62,15 @@ recorded and listed in the app. A snoozed item shows **Resume** in Notifications
 ## Watching a recording
 
 Tap the picture to pause or play. The buttons on the picture are ⏸/▶, **2×** (stays on until
-tapped again) and ⛶ full view / 🗗 back to the small view; they stay on screen in full view.
-Holding the picture plays at 2× while held, and a double tap on either side skips 10 seconds.
+tapped again) and ⛶ full view / **Small** back to the small view; they stay on screen in full view.
+Holding the picture plays at 2× while held, a double tap on the left or right side skips 10 seconds
+back or forward, and a double tap in the middle zooms in there (again to zoom back out).
 An update installed while you watch waits until you close the recording.
 
 ## Zooming in on a camera
 
 Pinch the picture to zoom in (up to 5×) and drag with one finger to look around while zoomed. On
-a camera's page a double tap also zooms in, and another double tap zooms back out. A **N× · reset**
+a camera's page or in the middle of a recording, a double tap zooms in, and another double tap zooms back out. A **N× · reset**
 button appears while zoomed; tap it to go back to the whole picture. Each camera keeps its zoom
 while the app stays open, so the snapshot refreshing or live view starting doesn't undo it. In a
 recording, pinch on the middle of the picture; the video's own scrub bar hides while zoomed.

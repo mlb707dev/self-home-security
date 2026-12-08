@@ -70,7 +70,8 @@ The home computer fetches everything, so phones never contact these sites.
      (severe or extreme); everyday advisories are left out.
    - **🚓 Police and city alerts** posted to [Nixle](https://local.nixle.com) by agencies in your
      town. Many US police departments post road closures, evacuations and safety notices there.
-   - **📰 Local safety news** for your town (optional; switch it off to keep the feed to alerts only).
+   - **📰 Local safety news** for your town (off unless you switch it on: news sites mostly cover the
+     wider area, so the feed stays to police, city and severe weather alerts).
    - **Local feeds**: add any RSS feed (city news, school district, local paper).
 4. Under **Only very local**, add your neighborhood, nearby streets, parks or schools. News and
    police posts show only when they name your town or one of these words, so regional stories
@@ -96,7 +97,8 @@ phone. Doorbell, people and motion alerts keep coming.
 **All history.** Every post the home computer has seen is kept for a year, alerts on or off. Open
 Around you → **All history** to search everything, or filter it to safety posts, posts that alerted
 phones, police and city, news, weather, texts or feeds. It is stored in
-`~/homecam/around-history.json` on the home computer.
+`~/homecam/around-history.json` on the home computer. Posts from a source you have switched off (for example news) stay in the
+file but no longer show.
 
 To set this up by hand, the same settings live in `~/homecam/around.json` on the home computer
 (`lat`, `lon`, `place`, `state`, the source switches, `feeds` and `links`, where each link has a

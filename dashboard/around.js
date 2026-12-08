@@ -1,6 +1,6 @@
 // "Around you": local alerts and news in the app, from open sources only.
 //  - Weather and emergency alerts from the US National Weather Service (api.weather.gov).
-//  - Local safety news for the home's town (Google News search feed), optional.
+//  - Local safety news for the home's town (Google News search feed), optional and off by default.
 //  - Official police, fire and city alerts for the home's town from the public Nixle alert wire
 //    (local.nixle.com), which many US police departments post to.
 //  - Any RSS/Atom feeds the household adds (city, police department, school district, local paper).
@@ -33,8 +33,8 @@ async function source(key, ttl, fn) {
 let cache = { at: 0, data: null }, pending = null, gen = 0;   // gen: bumped on every change, so an older fetch never overwrites it
 
 function readCfg() {
-  try { return { weather: true, news: true, nixle: true, feeds: [], links: [], ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; }
-  catch { return { weather: true, news: true, nixle: true, feeds: [], links: [] }; }
+  try { return { weather: true, news: false, nixle: true, feeds: [], links: [], ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; }
+  catch { return { weather: true, news: false, nixle: true, feeds: [], links: [] }; }
 }
 const okUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : null; } catch { return null; } };
 // An app link such as name:// (never a web, script or file address).
@@ -67,7 +67,7 @@ async function setConfig(input) {
   const cur = readCfg();
   const cfg = {
     weather: input.weather !== false,
-    news: input.news !== false,
+    news: input.news === true,   // off unless asked for: news sites are rarely about your street
     nixle: input.nixle !== false,
     feeds: (Array.isArray(input.feeds) ? input.feeds : cur.feeds).slice(0, 10)
       .map(f => ({ name: String(f && f.name || '').replace(/[^\p{L}\p{N} .,'&()-]/gu, '').trim().slice(0, 40), url: okUrl(f && f.url) }))
@@ -237,7 +237,10 @@ function remember(items) {
   return added;
 }
 function markAlerted(i) { const h = readHist(), k = hkey(i), x = h.find(y => hkey(y) === k); if (x && !x.alerted) { x.alerted = Date.now(); saveHist(); } }
-const history = () => { const terms = localTerms(readCfg()); return readHist().filter(i => isLocal(i, terms)); };   // same local rule as the feed
+// Same rules as the feed: only very local, and nothing from a source that is now switched off
+// (posts saved while news was on stay in the file, but stop showing once news is off).
+const history = () => { const c = readCfg(), terms = localTerms(c), off = { news: !c.news, alert: c.weather === false, official: c.nixle === false };
+  return readHist().filter(i => !off[i.kind] && isLocal(i, terms)); };
 
 // Which local posts are worth a phone alert: crime, suspicious activity and danger, any hour.
 // Pet posts (lost / found / missing animals) never alert, unless an animal attacked someone.

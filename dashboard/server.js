@@ -849,14 +849,20 @@ const NOTE = { started: Date.now(), seen: new Set(), cool: new Map(), aroundRead
 const ALERTS_FILE = path.join(HOME, 'homecam', 'alert-history.json');
 let ALERTS = [];
 try { ALERTS = JSON.parse(fs.readFileSync(ALERTS_FILE, 'utf8')).filter(a => a && a.id); } catch {}
+// Saved whole and in one step (temp file, then rename): two quick saves used to overlap and leave
+// a garbled file, which lost the alert history on the next restart.
+function saveAlerts() {
+  try { fs.writeFileSync(ALERTS_FILE + '.tmp', JSON.stringify(ALERTS), { mode: 0o600 }); fs.renameSync(ALERTS_FILE + '.tmp', ALERTS_FILE); }
+  catch (e) { console.log(new Date().toISOString(), 'alert history not saved:', e.message); }
+}
 function logAlert(a) {
   ALERTS.unshift(a); ALERTS = ALERTS.filter(x => Date.now() - x.at < 30 * 864e5).slice(0, 300);
-  fs.writeFile(ALERTS_FILE, JSON.stringify(ALERTS), { mode: 0o600 }, () => {});
+  saveAlerts();
 }
 // Kept only if at least one phone got it.
 function settleAlert(a, sent) {
   if (sent) a.sent = sent; else ALERTS = ALERTS.filter(x => x !== a);
-  fs.writeFile(ALERTS_FILE, JSON.stringify(ALERTS), { mode: 0o600 }, () => {});
+  saveAlerts();
 }
 function newAlert(kind, msg, camera, extra) {
   const a = { id: crypto.randomBytes(5).toString('hex'), at: Date.now(), kind, title: msg.title, body: msg.body, camera: camera || null,
