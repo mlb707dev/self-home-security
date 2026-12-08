@@ -66,3 +66,18 @@ tapped again) and ⛶ full view / 🗗 back to the small view; they stay on scre
 Holding the picture plays at 2× while held, and a double tap on either side skips 10 seconds.
 An update installed while you watch waits until you close the recording.
 
+## Zooming in on a camera
+
+Pinch the picture to zoom in (up to 5×) and drag with one finger to look around while zoomed. On
+a camera's page a double tap also zooms in, and another double tap zooms back out. A **N× · reset**
+button appears while zoomed; tap it to go back to the whole picture. Each camera keeps its zoom
+while the app stays open, so the snapshot refreshing or live view starting doesn't undo it. In a
+recording, pinch on the middle of the picture; the video's own scrub bar hides while zoomed.
+
+Only the picture zooms. Pinching the rest of the app is switched off, because a whole-page zoom on
+a phone can leave the app stuck zoomed in. If an older version ever got stuck that way, close the
+app fully and open it again.
+
+This is a digital zoom of what the camera sends. Aiming the camera or changing its own field of
+view is done on the camera itself or in the maker's app.
+

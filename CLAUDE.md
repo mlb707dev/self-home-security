@@ -53,6 +53,7 @@ was not verified and ask the owner to check on their phone after the update land
   needs press-and-hold or an explicit toggle.
 - Live view must be obvious when on (badge, red bar) and stops by itself when unattended.
 - Never reload the page for an update while a recording, sheet, full view or menu is open.
+- Zoom: `zoomable()` in `dashboard/index.html` zooms only the picture (camera page, live view, recordings; state per camera in `S.zoomAt`); page pinch-zoom stays off (`maximum-scale=1` plus `gesturestart` prevented). A pinch must never trigger hold-for-2× or a tap.
 - Recordings and live view must never look alike.
 - Phone-first: test layouts at 375 px wide.
 - Speed and coverage scorecard: `perf()` in `dashboard/server.js` (`/api/perf`, admin; phones post live start times to `/api/perf/live`); data in `~/homecam/live-times.json` and `~/homecam/perf-history.json`. Watchdog sends camera-down details (`info`) so the alert opens a status card. The service worker posts `{open:url}` to an open page (iPhone web apps cannot be navigated from the worker).
