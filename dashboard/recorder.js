@@ -28,11 +28,6 @@ fs.mkdirSync(WORK, { recursive: true, mode: 0o700 });
 // Leftovers from a crash or restart are incomplete: remove them.
 for (const n of fs.readdirSync(WORK)) fs.rmSync(path.join(WORK, n), { force: true });
 
-// How long a finished recording plays, read from the file itself (null if it can't be read).
-const lengthOf = (ffmpeg, file) => new Promise(res => execFile(ffmpeg, ['-hide_banner', '-i', file], { timeout: 20e3 }, (e, out, err) => {
-  const m = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(err || ''));
-  res(m ? ((+m[1] * 60 + +m[2]) * 60 + +m[3]) * 1000 : null);
-}));
 const run = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { timeout: 60e3 }, e => e ? rej(e) : res()));
 
 function wants(name) {
@@ -67,7 +62,7 @@ async function begin(dev, kind, source) {
     rec.file = path.join(WORK, `${rec.trigger}-${Math.random().toString(36).slice(2, 8)}.mp4`);
     // Same clean-up as live view: damaged frames from a weak Wi-Fi link are dropped, and the
     // picture is re-encoded with the Mac's hardware encoder so every phone can play it.
-    const args = ['-hide_banner', '-loglevel', 'error', '-fflags', '+discardcorrupt', '-threads', '1',
+    const args = ['-hide_banner', '-loglevel', 'error', '-progress', 'pipe:1', '-stats_period', '0.5', '-fflags', '+discardcorrupt', '-threads', '1',
       '-ec', 'guess_mvs+deblock+favor_inter', '-discard_damaged_percentage', '2', ...(input.inputArguments || []),
       '-map', '0:v:0', '-map', '0:a:0?',
       '-c:v', process.env.HOMECAM_LIVE_ENCODER || 'h264_videotoolbox', '-b:v', process.env.HOMECAM_RECORD_BITRATE || '3000k',
@@ -76,7 +71,8 @@ async function begin(dev, kind, source) {
       '-movflags', '+faststart', '-t', String(MAX / 1000), '-y', rec.file,
       // second output: one small picture a second, overwritten, for fast alerts (see watchFrames)
       '-map', '0:v:0', '-vf', 'fps=1,scale=640:-2', '-q:v', '5', '-update', '1', '-t', String(FRAME_SECS), '-y', rec.file.replace(/\.mp4$/, '-live.jpg')];
-    const proc = spawn(ffmpeg, args, { stdio: ['pipe', 'ignore', 'pipe'] });
+    const proc = spawn(ffmpeg, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    clockFirstFrame(rec, proc);
     rec.proc = proc;
     let err = ''; proc.stderr.on('data', d => { err = (err + d).slice(-300); });
     const watch = setInterval(() => { try { if (!rec.firstData && fs.statSync(rec.file).size > 0) rec.firstData = Date.now(); } catch {} }, 250);
@@ -115,21 +111,40 @@ function watchFrames(rec) {
   }, 500);
 }
 
+// When the first frame really arrived: the wall clock minus how far into the video ffmpeg is.
+// The file itself only grows once ffmpeg has the sound and picture settled, 1-3 seconds after the
+// first frame, and its length can't be trusted either (some cameras' video clocks run a few
+// percent fast over a long recording). The middle reading of the first ~8 seconds is used.
+const middle = a => { const b = [...a].sort((x, y) => x - y); return Math.round(b[b.length >> 1]); };
+function clockFirstFrame(rec, proc) {
+  const seen = rec.clockReadings = []; let tail = '', t0 = 0;
+  proc.stdout.on('data', d => {
+    if (rec.firstFrame) return;
+    const lines = (tail + d).split('\n'); tail = lines.pop();
+    for (const l of lines) {
+      const us = l.startsWith('out_time_us=') ? +l.slice(12) : 0; if (!(us > 0)) continue;
+      const now = Date.now(); if (!t0) t0 = now;
+      if (now - t0 > 1000) seen.push(now - us / 1000);
+      if (now - t0 > 8000 && seen.length) { rec.firstFrame = middle(seen); break; }
+    }
+  });
+  proc.stdout.on('error', () => {});
+}
+
 async function finish(rec) {
   active.delete(rec.id);
   let size = 0; try { size = fs.statSync(rec.file).size; } catch {}
   if (size < MIN_BYTES) { fs.rmSync(rec.file, { force: true }); if (rec.err) lastError = `${rec.name}: ${rec.err.trim().slice(0, 160)}`; return; }
-  // The clip starts at its first real frame: the end of the recording minus its length. The
-  // file only grows once ffmpeg has the camera's sound and picture settled, which on some
-  // cameras is 2-3 seconds after the first frame arrived, so that moment is only a fallback.
-  const end = rec.stopAt || Date.now(), len = await lengthOf(rec.ffmpeg, rec.file);
-  let start = rec.firstData || rec.trigger;
-  if (len) start = Math.min(start, Math.max(rec.trigger - 10e3, Math.round(end - len)));
+  // The clip starts at its first real frame (see clockFirstFrame). A camera already streaming
+  // can hand over a few seconds from before the event; never more than 5.
+  const end = rec.stopAt || Date.now();
+  if (!rec.firstFrame && (rec.clockReadings || []).length) rec.firstFrame = middle(rec.clockReadings);   // a short recording
+  const start = rec.firstFrame ? Math.min(rec.firstData || Infinity, Math.max(rec.trigger - 5e3, rec.firstFrame)) : (rec.firstData || rec.trigger);
   console.log(new Date().toISOString(), 'recorded', rec.name, rec.kind, `video from +${((start - rec.trigger) / 1000).toFixed(1)}s`, rec.source ? 'linked' : '');
   const clipId = String(start) + String(Math.floor(Math.random() * 900) + 100);   // numeric, like the maker's clip ids
   const thumb = rec.file.replace(/\.mp4$/, '.jpg');
   try { await run(rec.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-ss', '1.5', '-i', rec.file, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '5', '-y', thumb]); } catch {}
-  const dur = Math.max(1000, len || end - start);
+  const dur = Math.max(1000, end - start);
   onClip(clipId, { camera: rec.name, start, dur, kind: rec.kind === 'ding' ? 'ding' : rec.kind === 'linked' ? 'on_demand_link' : 'motion', labels: {}, at: Date.now(), own: true }, rec.file, fs.existsSync(thumb) ? thumb : null);
   made++; lastClip = Date.now(); lastError = null;
 }
