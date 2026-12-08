@@ -725,7 +725,7 @@ function fsButton(v) {
 
 function render() {
   paintSirenSlot();
-  try { if (S.view === 'people' && isAdmin()) return renderPeople(); if (S.view === 'around') return renderAround(); if (S.view === 'notify') return renderNotify(); if (S.view === 'alerts') return renderAlerts(); if (S.view === 'backups' && isAdmin()) return renderBackups(); if (S.view === 'perf' && isAdmin()) return renderPerf(); if (S.view === 'camsets' && isAdmin()) return renderCamSets(); if (S.view === 'camset' && isAdmin()) return renderCamSet(); if (editing()) return renderCustomize(); const r = route(); r ? renderCam(r) : renderHome(); }
+  try { if (S.view === 'people' && isAdmin()) return renderPeople(); if (S.view === 'around') return renderAround(); if (S.view === 'notify') return renderNotify(); if (S.view === 'alerts') return renderAlerts(); if (S.view === 'backups' && isAdmin()) return renderBackups(); if (S.view === 'perf' && isAdmin()) return renderPerf(); if (S.view === 'howto' && isAdmin()) return renderHowto(); if (S.view === 'camsets' && isAdmin()) return renderCamSets(); if (S.view === 'camset' && isAdmin()) return renderCamSet(); if (editing()) return renderCustomize(); const r = route(); r ? renderCam(r) : renderHome(); }
   catch (e) {
     reportError('render: ' + (e.stack || e.message) + ' hash=' + location.hash);
     $('app').innerHTML = `<a class="back" id="back">‹ Back</a><div class="warn">Something went wrong showing this screen. It has been reported. (${esc(e.message)})</div>`;
@@ -748,6 +748,7 @@ function openMenu(dragging) {
     ${admin ? `<div class="msec">Settings</div>
     ${item('area', '🗺️', 'Neighborhood area', 'Draw the map area for neighborhood alerts')}
     ${item('camsets', '🎛️', 'Camera settings', 'Zones, sensitivity, what shows up')}
+    ${item('howto', '📖', 'Camera how-to', 'Wi-Fi, battery, signal and other camera-app tasks')}
     ${item('perf', '📈', 'Speed and coverage', 'Motion caught vs the camera app, alert and live times')}
     ${item('backups', '💾', 'Recordings and backups', 'Recorder, archive drive, cloud')}
     ${item('people', '👥', 'People', 'Who can open this app')}
@@ -785,6 +786,7 @@ function openMenu(dragging) {
     else if (w === 'alerts') openAlerts();
     else if (w === 'backups') openBackups();
     else if (w === 'perf') openPerf();
+    else if (w === 'howto') { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'howto'; window.scrollTo(0, 0); render(); }
     else if (w === 'home') { S.edit = false; S.view = null; if (location.hash) go(null); else render(); }
     else if (w === 'camsets') { S.edit = false; S.view = 'camsets'; window.scrollTo(0, 0); loadCamSettings().then(render); }
     else if (w === 'people') openPeople();
@@ -1295,6 +1297,44 @@ function renderNotify() {
 // behind it started, how soon phones were alerted, and how long live view took to start.
 async function openPerf() { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'perf'; S.perf = null; window.scrollTo(0, 0); render(); await loadPerf(); }
 async function loadPerf() { try { S.perf = await (await fetch('/api/perf?days=' + (S.perfDays || 7), { cache:'no-store' })).json(); } catch { S.perf = { error:true }; } if (S.view === 'perf') render(); }
+// Tasks only the camera maker's app can do (the hub passes on video, motion, battery, siren and
+// online status, nothing else), with step-by-step instructions. Menu names can differ slightly
+// between versions of that app.
+const HOWTO = [
+  ['📶', 'Change the Wi-Fi network', [
+    'Open the camera app → ☰ menu → <b>Devices</b> → tap the camera.',
+    'Tap <b>Device Health</b> → <b>Change Wi-Fi Network</b> (or <b>Reconnect to Wi-Fi</b>).',
+    'Follow the steps. It asks you to press the camera\'s <b>setup button</b> and shows where it is on your model (on battery cameras it is usually next to the battery). Stand near the camera with your phone.',
+    'Pick the new network and type its password. The camera reconnects in a minute or two.',
+    'Nothing to do here: the camera shows up in this app again by itself within a few minutes. Open its tile to check it plays live.'] ],
+  ['📡', 'Camera offline or weak signal', [
+    'Camera app → Devices → the camera → <b>Device Health</b> shows <b>Signal strength</b>. About −60 or better is good; −70 or worse drops out.',
+    'Move the router or a Wi-Fi extender closer, or use <b>Reconnect to Wi-Fi</b> there.',
+    'This app alerts you when a camera has been offline for 5 minutes and again when it is back.'] ],
+  ['🔋', 'Charge or swap a battery', [
+    'This app shows each camera\'s battery and alerts you when it is low.',
+    'Press the release tab, slide the battery out and charge it with its USB cable (a few hours). Push it back in until it clicks.',
+    'No setup needed afterwards: the camera comes back by itself.'] ],
+  ['🏃', 'Settings this app needs in the camera app', [
+    'Per camera: <b>Motion Settings</b> → keep <b>Motion alerts</b> on. If <b>Smart Alerts</b> is on, turn on <b>Other Motion</b> too, not only People: this app only hears motion the camera app would alert on.',
+    'Keep <b>Motion Snooze</b> off. To silence alerts, use 🔕 Snooze in this app instead.',
+    'the camera app\'s own <b>motion zones</b> decide what the camera notices at all; this app\'s zones (Camera settings) then filter what reaches you. Keep the camera app\'s zones wide.',
+    'Don\'t want two alerts? Turn off the camera app\'s notifications in iPhone Settings → Notifications → (the camera app). That only quiets your phone; the camera keeps sending motion here.'] ],
+  ['➕', 'Add, replace or rename a camera', [
+    'Set it up in the camera app (☰ → <b>Set Up a Device</b>). It appears in this app by itself within a few minutes; then set its zones in Camera settings.',
+    'Renaming a camera in the camera app renames it here too. Check its Camera settings afterwards; you may need to set them again.',
+    'Removing a camera in the camera app removes it here. Its recordings stay.'] ],
+  ['⬆️', 'Updates', [
+    'Camera updates install by themselves. Camera app → the camera → Device Health shows the version.'] ],
+];
+function renderHowto() {
+  $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec"><span>Camera how-to</span></h2>
+    <div class="note">Live view, recordings, alerts, zones, snooze, the siren and talking happen right here. A few things only the camera app can do, because they change the camera itself: these are the steps (menu names are the Ring ones; Arlo, Eufy and similar apps have the same options under similar names).</div>
+    <div class="ctlrow" style="margin:10px 0"><a class="chip primary" href="ring://">Open the camera app</a></div>
+    ${HOWTO.map(([i, t, steps]) => `<details class="opt" style="display:block"><summary style="font-weight:600;cursor:pointer">${i} ${t}</summary><ol style="margin:8px 0 2px;padding-left:20px">${steps.map(s => '<li style="margin:6px 0">' + s + '</li>').join('')}</ol></details>`).join('')}
+    <div class="note">If the button does nothing, open the camera app from your Home Screen.</div>`;
+  $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
+}
 function renderPerf() {
   const P = S.perf, sec = v => v == null ? '–' : v < 10 ? v.toFixed(1) + ' s' : Math.round(v) + ' s';
   const pct = t => t.pct == null ? '–' : `<b style="color:${t.pct >= 95 ? '#7ee2a8' : t.pct >= 80 ? '#ffd58a' : '#ffb4b4'}">${t.pct}%</b> <small>${t.caught}/${t.ring}</small>`;

@@ -178,6 +178,16 @@ To set this up by hand, the same settings live in `~/homecam/around.json` on the
 (`lat`, `lon`, `place`, `state`, the source switches, `feeds` and `links`, where each link has a
 `name`, a `url` and an optional `app` address such as `name://`).
 
+## Camera how-to (Wi-Fi, battery, signal)
+
+Some tasks change the camera itself and only the camera maker's app can do them: changing the
+Wi-Fi network (it needs the camera's setup button pressed), checking signal strength, firmware,
+adding or renaming a camera, and the maker's own motion settings. The camera hub (Scrypted or
+similar) passes on video, motion, battery, siren and online status only. Menu → Settings →
+**📖 Camera how-to** lists the steps for each, with a button that opens the camera app (other
+makers' apps have similar menus). After a Wi-Fi change or a new camera, nothing needs doing
+here: the camera shows up again by itself within a few minutes.
+
 ## Optional: a native app
 
 Most families won't need one: the home screen app already runs full-screen, live view and
