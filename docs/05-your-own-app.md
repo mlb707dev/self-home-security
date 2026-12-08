@@ -87,6 +87,9 @@ The home computer fetches everything, so phones never contact these sites.
 5. Under **Neighborhood apps**, add buttons for the apps you already use (for example Nextdoor,
    Ring Neighbors or Citizen) or your police department's public crime map. Each button opens
    the installed app, already signed in, or the website if the app isn't there.
+   Prefer the app's normal web address when the app opens from it (many do, for example
+   Nextdoor's `https://nextdoor.com/...`). Use an app address such as `name://` only if you have
+   checked it on your phone: one the phone doesn't recognize shows an "invalid address" message.
 6. Optional: bring **Nextdoor and Ring Neighbors** posts into the feed through their emails
    (neither offers a public feed). Under **Nextdoor and Ring Neighbors**:
    - Make a separate mailbox for this (for example a new Gmail or a similar provider) and create an
