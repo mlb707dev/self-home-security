@@ -201,9 +201,21 @@ function endTape(s) {
     let size = 0; try { size = fs.statSync(t.file).size; } catch {}
     if (size < 50e3 || end - t.start < 2e3) return fs.rmSync(t.file, { force: true });   // opened and closed straight away
     const thumb = t.file.replace(/\.mp4$/, '.jpg');
+    // The tape is fragmented MP4 (pieces with no index, as live view needs). Replay needs an ordinary
+    // MP4 with its index up front: without it the iPhone reads the whole file before showing
+    // anything (a 10-minute view stayed black). A plain copy of the streams, no re-encode.
+    const whole = t.file.replace(/\.mp4$/, '.whole.mp4');
+    const r = spawn(s.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', t.file, '-map', '0', '-c', 'copy', '-movflags', '+faststart', '-y', whole], { stdio: 'ignore' });
+    const rk = setTimeout(() => r.kill('SIGKILL'), 120e3);
+    const remuxed = ok => { clearTimeout(rk);
+      try { if (ok && fs.statSync(whole).size > size * 0.9) fs.renameSync(whole, t.file); else fs.rmSync(whole, { force: true }); } catch { fs.rmSync(whole, { force: true }); }
+      thumbnail(); };
+    r.on('exit', code => remuxed(code === 0)); r.on('error', () => remuxed(false));
+    const thumbnail = () => {
     const p = spawn(s.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', t.file, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '5', '-y', thumb], { stdio: 'ignore' });
     const done = () => { try { onTape({ camera: s.name, start: t.start, end }, t.file, fs.existsSync(thumb) ? thumb : null); } catch { fs.rmSync(t.file, { force: true }); } };
     const k = setTimeout(() => p.kill('SIGKILL'), 15e3); p.on('exit', () => { clearTimeout(k); done(); }); p.on('error', () => { clearTimeout(k); done(); });
+    };
   });
 }
 const setTapeHandler = f => { onTape = f; };

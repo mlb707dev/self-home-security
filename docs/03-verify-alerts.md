@@ -129,7 +129,7 @@ To send one now as a test: `node ~/homecam/dashboard/recap.js --now` (last 30 da
 ## Watching a recording
 
 Every live view is recorded too, from when you open it until you close it, and shows in Recent
-activity as a 📺 **Live view** card for that camera. It never sends an alert.
+activity as a 📺 **Live view** card for that camera. It never sends an alert. When live view closes, the recording is repackaged in a couple of seconds into an ordinary video file, so it replays straight away.
 
 
 Tap the picture to pause or play. The buttons on the picture are ⏸/▶, the speed button (it shows
