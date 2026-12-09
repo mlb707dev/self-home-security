@@ -81,3 +81,11 @@ Restore: download `.hce` files from the provider's web console, then run `node s
 ## Expected cost
 
 For example, a home with about 60 clips a day at ~12 MB makes ~0.7 GB a day. Thirty days of everything is ~20 GB, plus about 16 important clips a day kept for a year (~70 GB at most), so the bucket levels off under the 100 GB ceiling. At the storage price above, that is roughly $1 a month after the free 10 GB, and less with Infrequent Access.
+
+## When an upload fails
+
+A slow or dropped upload is retried by itself (1, 2, 4 ... up to 30 minutes apart) while newer
+clips keep going, and long recordings get as much time as their size needs. The "Offsite backup is
+failing" alert only comes when a clip is still not sent after an hour of tries, or nothing at all
+has gone up for 30 minutes: then check the computer's internet connection and the bucket's
+access key.

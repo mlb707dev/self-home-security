@@ -141,8 +141,11 @@ async function problem(key, on, title, body, urgent, okTitle, okBody, info, okIn
       await problem('drive', !!st.driveOff && now - st.driveOff > 10 * 60e3, '💾 Recording drive is unplugged', 'Clips are kept on the computer and in the cloud until it is back.', true);
     }
     if (h.cloud && h.cloud.configured) {
+      // Failing means stuck: a clip still not sent after an hour of retries, or nothing at all sent for
+      // 30 minutes while there are errors. A slow or dropped upload that is retried and lands isn't.
+      const stuck = !!h.cloud.lastError && ((h.cloud.stuckSince && now - h.cloud.stuckSince > 60 * 60e3) || (!h.cloud.stuckSince && st.cloudErr && now - st.cloudErr > 30 * 60e3) || (h.cloud.lastUpload && now - h.cloud.lastUpload > 30 * 60e3 && st.cloudErr && now - st.cloudErr > 30 * 60e3));
       st.cloudErr = h.cloud.lastError ? st.cloudErr || now : 0;
-      await problem('cloud', !!st.cloudErr && now - st.cloudErr > 30 * 60e3, '☁️ Offsite backup is failing', String(h.cloud.lastError || '').slice(0, 140), false);
+      await problem('cloud', stuck, '☁️ Offsite backup is failing', String(h.cloud.lastError || '').slice(0, 140), false);
     }
     await problem('quiet', h.lastEvent && now - h.lastEvent > 12 * 36e5, '🛠️ No camera events for 12 hours', 'The link to the cameras may be down. Open the app to check the cameras are live.', true);
     await problem('disk', h.diskFreeGB != null && h.diskFreeGB < 5, `💽 Computer disk nearly full (${h.diskFreeGB} GB free)`, 'Old clips are trimmed automatically; if this persists, check the archive drive.', true);

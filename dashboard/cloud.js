@@ -117,7 +117,8 @@ async function put(id, r, cls) {
     if (!capWarned) { capWarned = true; if (onCap) onCap(); }
     throw new Error(`cloud backup is at its ${CAP_GB} GB ceiling: new clips are not being sent`);
   }
-  await s3('PUT', objKey, body);
+  // Long recordings run past 150 MB: allow time for the size (at least ~1.2 Mbit/s), not a flat 2 minutes.
+  await s3('PUT', objKey, body, Math.min(30 * 60e3, Math.max(120e3, body.length / 150)));
   ledger[objKey] = { size: body.length, at: Date.now(), camera: r.camera, start: r.start, cls };
   saveLedger(); sent++; lastUpload = Date.now();
 }
@@ -133,7 +134,8 @@ async function expire() {
   if (usedBytes() / 1e9 < CAP_GB * 0.95) capWarned = false;
 }
 
-let lastExpire = 0;
+let lastExpire = 0, stuckSince = null;
+const fails = {};   // objKey -> { n, first, next, err }: clips waiting to be tried again
 async function pump() {
   if (busy || !deps || !conf()) return;
   busy = true;
@@ -142,11 +144,25 @@ async function pump() {
     // newest first: the clip that matters most is usually the latest
     const ids = Object.keys(store).sort((a, b) => store[b].start - store[a].start);
     const since = Date.now() - RECENT_DAYS * 864e5;
-    for (const id of ids) { const r = store[id]; if (r.start > since && !r.live) await put(id, r, 'recent'); }
-    for (const id of ids) { const r = store[id]; if (r.labeled && important(r) && r.start > Date.now() - KEEP_DAYS * 864e5) await put(id, r, 'keep'); }
+    // One clip that fails (a dropped connection, a slow moment) no longer holds up the rest: it is
+    // retried later (1, 2, 4 ... up to 30 minutes apart) while the others carry on.
+    const one = async (id, r, cls) => {
+      const k = `${cls}/${id}.hce`, f = fails[k];
+      if (f && Date.now() < f.next) return;
+      try { await put(id, r, cls); delete fails[k]; }
+      catch (e) {
+        if (/ceiling|not set up/.test(e.message)) throw e;
+        const n = f ? f.n + 1 : 1;
+        fails[k] = { n, first: f ? f.first : Date.now(), next: Date.now() + Math.min(30, 2 ** (n - 1)) * 60e3, err: String(e.message || e).slice(0, 160) };
+      }
+    };
+    for (const id of ids) { const r = store[id]; if (r.start > since && !r.live) await one(id, r, 'recent'); }
+    for (const id of ids) { const r = store[id]; if (r.labeled && important(r) && r.start > Date.now() - KEEP_DAYS * 864e5) await one(id, r, 'keep'); }
+    for (const k of Object.keys(fails)) if (!ledger[k] && !store[k.replace(/^\w+\/|\.hce$/g, '')]) delete fails[k];   // gone from this computer
     if (Date.now() - lastExpire > 36e5) { await expire(); lastExpire = Date.now(); }
-    lastError = null;
-  } catch (e) { lastError = String(e.message || e).slice(0, 200); }
+    const worst = Object.values(fails).sort((a, b) => a.first - b.first)[0];
+    lastError = worst ? worst.err : null; stuckSince = worst ? worst.first : null;
+  } catch (e) { lastError = String(e.message || e).slice(0, 200); stuckSince = stuckSince || Date.now(); }
   finally { busy = false; }
 }
 // Called the moment a clip lands (and again once labelled).
@@ -178,7 +194,8 @@ async function configure(c) {
 function status() {
   const c = conf();
   return { configured: !!c, bucket: c ? c.bucket : null, host: c ? new URL(c.endpoint).host.replace(/^[^.]+\./, '…') : null,
-    objects: Object.keys(ledger).length, usedGB: +(usedBytes() / 1e9).toFixed(2), capGB: CAP_GB, sent, lastUpload, lastError, busy };
+    objects: Object.keys(ledger).length, usedGB: +(usedBytes() / 1e9).toFixed(2), capGB: CAP_GB, sent,
+    lastUpload: lastUpload || Object.values(ledger).reduce((m, e) => Math.max(m, e.at || 0), 0) || null, lastError, stuckSince, retrying: Object.keys(fails).length, busy };
 }
 const recoveryKey = () => key().toString('base64');
 
