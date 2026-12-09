@@ -42,6 +42,8 @@ off in the maker's app. The app also sends a "missed recordings" alert when that
 
 ## What a tapped alert opens
 
+Every camera alert names its camera in the title ("🔔 Doorbell at Porch", "🏃 Motion at Driveway"), so the lock screen shows where it happened. On iPhone, Settings → Notifications → Show Previews → **Always** shows it even while the phone is locked.
+
 - **Doorbell, person, vehicle, animal or motion**: the recording of that exact event plays from
   its start, however long ago the alert came, over that camera's page (closing it leaves a card
   to watch it again). If the camera is still recording it, the camera shows live meanwhile and

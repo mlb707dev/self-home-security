@@ -214,12 +214,12 @@ const cloud = require('./cloud');
 // Fast alerts come from the recorder: a doorbell press the instant it happens, and people or
 // animals from the live picture while the clip is still recording (see fastLook below).
 if (labeler && process.env.HOMECAM_LABELS !== 'readonly') recorder.start(live.connect, camsettings, labeler.addOwn, {
-  onDing: name => (warmCamera(name, 60e3), notify('doorbell', { title: '🔔 Doorbell', body: `Someone is at ${name}`, url: camUrl(name), tag: 'door' }, 'door|' + name, 20e3, name)),
+  onDing: name => (warmCamera(name, 60e3), notify('doorbell', { title: `🔔 Doorbell at ${name}`, body: 'Someone is at the door · tap to see', url: camUrl(name), tag: 'door-' + name }, 'door|' + name, 20e3, name)),
   onFrame: (name, jpg, rec) => fastLook(name, jpg, rec),
   // Motion alerts go out the moment the camera reports it (the log check below is the backstop),
   // and the camera's live picture starts warming so a tap on the alert opens straight away.
   onMotion: name => { if (camsettings.get(name).show.motion === false || !push.count()) return;
-    warmCamera(name, 60e3); notify('motion', { title: '🏃 Motion', body: `Motion at ${name}`, url: camUrl(name), tag: 'motion' }, 'motion|' + name, 5 * 60e3, name); },
+    warmCamera(name, 60e3); notify('motion', { title: `🏃 Motion at ${name}`, body: 'Tap to see', url: camUrl(name), tag: 'motion-' + name }, 'motion|' + name, 5 * 60e3, name); },
 });
 // Copy downloaded clips to the external drive (if plugged in and set up) every 5 minutes.
 if (labeler) { const sweep = () => archive.sweep(labeler.clips(), labeler.cachedPath, labeler.thumbPath)
@@ -1087,9 +1087,9 @@ setInterval(() => {
   for (const e of parse().events) {
     if (e.start < NOTE.started - 2e3 || Date.now() - e.start > 120e3) continue;
     if (e.type === 'doorbell' && seenOnce('d|' + e.camera + '|' + e.start))
-      notify('doorbell', { title: '🔔 Doorbell', body: `Someone is at ${e.camera}`, url: camUrl(e.camera), tag: 'door' }, 'door|' + e.camera, 20e3, e.camera);
+      notify('doorbell', { title: `🔔 Doorbell at ${e.camera}`, body: 'Someone is at the door · tap to see', url: camUrl(e.camera), tag: 'door-' + e.camera }, 'door|' + e.camera, 20e3, e.camera);
     if (e.type === 'motion' && camsettings.get(e.camera).show.motion && seenOnce('m|' + e.camera + '|' + e.start))
-      notify('motion', { title: '🏃 Motion', body: `Motion at ${e.camera}`, url: camUrl(e.camera), tag: 'motion' }, 'motion|' + e.camera, 5 * 60e3, e.camera);
+      notify('motion', { title: `🏃 Motion at ${e.camera}`, body: 'Tap to see', url: camUrl(e.camera), tag: 'motion-' + e.camera }, 'motion|' + e.camera, 5 * 60e3, e.camera);
   }
 }, 3000);
 // slower: people / vehicles / animals once a clip has been checked on this computer
