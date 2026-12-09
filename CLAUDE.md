@@ -31,7 +31,7 @@ was not verified and ask the owner to check on their phone after the update land
 - `dashboard/server.js` – HTTP server, sign-in (pairing key, personal links, Tailscale identity), API routes
 - `dashboard/index.html` – the whole app UI (camera tiles, activity, search, live view, player, people, customize)
 - `dashboard/snapshots.js` – Scrypted connection, devices, snapshots, sirens
-- `dashboard/livestream.js` – live view (fragmented MP4 over HTTP, HLS fallback)
+- `dashboard/livestream.js` – live view (fragmented MP4 over HTTP, HLS fallback); re-encoded on the Mac's hardware encoder at the camera's resolution up to 1080p, 4.5 Mbit/s (`HOMECAM_LIVE_BITRATE`): 720p at 2 Mbit/s turned night grain to blotches
 - `dashboard/labeler.js` – downloads camera recordings and labels people / vehicles / animals on-device
 - `dashboard/talk.js` – two-way audio through the camera speaker
 - `dashboard/camsettings.js` – per-camera zones, sensitivity, what shows in the timeline, recording length
