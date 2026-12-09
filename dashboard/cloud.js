@@ -37,13 +37,17 @@ const usedBytes = () => Object.values(ledger).reduce((a, e) => a + e.size, 0);
 
 // ---- S3 signature v4 ----
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
+// Big recordings (150 MB+) are hashed and encrypted a few MB at a time, giving the rest of the app a
+// turn in between: done in one go it froze the whole server for seconds (missed health checks).
+const CHUNK = 4 << 20, yieldNow = () => new Promise(r => setImmediate(r));
+async function shaBig(b) { const h = crypto.createHash('sha256'); for (let i = 0; i < b.length; i += CHUNK) { h.update(b.subarray(i, i + CHUNK)); await yieldNow(); } return h.digest('hex'); }
 const hmac = (k, s) => crypto.createHmac('sha256', k).update(s).digest();
 async function s3(method, objKey, body, ms) {
   const c = conf(); if (!c) throw new Error('cloud backup not set up');
   const region = c.region || 'auto';
   const u = new URL(c.endpoint.replace(/\/+$/, '') + '/' + encodeURIComponent(c.bucket) + '/' + objKey.split('/').map(encodeURIComponent).join('/'));
   const now = new Date(), amzDate = now.toISOString().replace(/[-:]|\.\d{3}/g, ''), day = amzDate.slice(0, 8);
-  const payload = sha(body || '');
+  const payload = body && body.length > CHUNK ? await shaBig(body) : sha(body || '');
   const headers = { host: u.host, 'x-amz-content-sha256': payload, 'x-amz-date': amzDate };
   const signed = Object.keys(headers).sort();
   const canon = [method, u.pathname, '', ...signed.map(h => `${h}:${headers[h]}`), '', signed.join(';'), payload].join('\n');
@@ -52,7 +56,7 @@ async function s3(method, objKey, body, ms) {
   const kSig = hmac(hmac(hmac(hmac('AWS4' + c.secretAccessKey, day), region), 's3'), 'aws4_request');
   headers.authorization = `AWS4-HMAC-SHA256 Credential=${c.accessKeyId}/${scope}, SignedHeaders=${signed.join(';')}, Signature=${hmac(kSig, sts).toString('hex')}`;
   delete headers.host;
-  const r = await fetch(u, { method, headers, body: body || undefined, signal: AbortSignal.timeout(ms || 120e3) });
+  const r = await fetch(u, { method, headers, body: body || undefined, signal: AbortSignal.timeout(Math.round(ms || 120e3)) });
   if (!r.ok && !(method === 'DELETE' && r.status === 404)) throw new Error(`${method} ${r.status} ${(await r.text().catch(() => '')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)}`);
   return r;
 }
@@ -81,7 +85,7 @@ async function share(id, file, days, meta) {
   const size = fs.statSync(file).size;
   if ((usedBytes() + size) / 1e9 > CAP_GB) throw new Error('Cloud backup is full.');
   const objKey = 'share/' + crypto.randomBytes(16).toString('hex') + '.mp4', exp = Date.now() + days * 864e5;
-  await s3('PUT', objKey, fs.readFileSync(file), 600e3);
+  await s3('PUT', objKey, await fs.promises.readFile(file), 600e3);
   ledger[objKey] = { size, at: Date.now(), cls: 'share', exp, clip: String(id), camera: meta.camera || null, start: meta.start || null, by: meta.by || null };
   saveLedger();
   return { key: objKey, exp, url: presign(objKey, (exp - Date.now()) / 1e3) };
@@ -98,10 +102,13 @@ async function unshare(objKey) {
 
 // File format: "HCE1" + 12-byte IV + ciphertext + 16-byte GCM tag. The clip id is bound in as
 // associated data, so a file can't be swapped for another clip's.
-function encrypt(buf, id) {
+async function encrypt(buf, id) {
   const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key(), iv);
   c.setAAD(Buffer.from(String(id)));
-  return Buffer.concat([Buffer.from('HCE1'), iv, c.update(buf), c.final(), c.getAuthTag()]);
+  const out = [Buffer.from('HCE1'), iv];
+  for (let i = 0; i < buf.length; i += CHUNK) { out.push(c.update(buf.subarray(i, i + CHUNK))); await yieldNow(); }
+  out.push(c.final(), c.getAuthTag());
+  return Buffer.concat(out);
 }
 
 // ---- queue ----
@@ -112,13 +119,13 @@ async function put(id, r, cls) {
   const objKey = `${cls}/${id}.hce`;
   if (ledger[objKey]) return;
   const file = deps.cachedPath(id); if (!fs.existsSync(file)) return;
-  const body = encrypt(fs.readFileSync(file), id);
+  const body = await encrypt(await fs.promises.readFile(file), id);
   if ((usedBytes() + body.length) / 1e9 > CAP_GB) {
     if (!capWarned) { capWarned = true; if (onCap) onCap(); }
     throw new Error(`cloud backup is at its ${CAP_GB} GB ceiling: new clips are not being sent`);
   }
   // Long recordings run past 150 MB: allow time for the size (at least ~1.2 Mbit/s), not a flat 2 minutes.
-  await s3('PUT', objKey, body, Math.min(30 * 60e3, Math.max(120e3, body.length / 150)));
+  await s3('PUT', objKey, body, Math.round(Math.min(30 * 60e3, Math.max(120e3, body.length / 150))));
   ledger[objKey] = { size: body.length, at: Date.now(), camera: r.camera, start: r.start, cls };
   saveLedger(); sent++; lastUpload = Date.now();
 }
