@@ -16,8 +16,9 @@
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding:env(safe-area-inset-top) 0 calc(40px + env(safe-area-inset-bottom)); }
   header { display:flex; align-items:center; justify-content:space-between; padding:14px 16px 6px; max-width:1100px; margin:0 auto; }
-  h1 { font-size:19px; margin:0; display:flex; align-items:center; gap:9px; }
-  h1 img { width:28px; height:28px; border-radius:7px; }
+  h1 { font-size:20px; font-weight:800; letter-spacing:-.2px; color:#fff; margin:0; display:flex; align-items:center; gap:10px; min-width:0; }
+  h1 img { width:36px; height:36px; border-radius:9px; flex-shrink:0; box-shadow:0 2px 8px rgba(0,0,0,.45); }   /* never squeezed by a long name */
+  h1 .htitle { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .status { font-size:12px; color:var(--mid); display:flex; align-items:center; gap:6px; }
   .dot { width:8px; height:8px; border-radius:50%; background:var(--green); display:inline-block; flex:none; }
   .dot.off { background:var(--red); }
@@ -96,7 +97,7 @@
   .big-btn.dark { background:#222733; color:var(--text); border:1px solid var(--line); }
   .chip.danger { border-color:var(--red); color:#ffb4b4; } .chip.danger.arm { background:var(--red); color:#fff; }
   .gear[hidden] { display:none; }
-  @media (max-width:520px) { .glbl, #st { display:none; } .gear { margin-left:6px; padding:6px 9px; } .sos { margin-left:6px; padding:6px 9px; } header h1 { font-size:17px; } }
+  @media (max-width:520px) { .glbl, #st { display:none; } .gear { margin-left:6px; padding:6px 9px; } .sos { margin-left:6px; padding:6px 9px; } header h1 { font-size:18px; } }
   .person { display:flex; align-items:center; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:6px; }
   .person .who { flex:1; min-width:0; } .person .who b { display:block; } .person .who span { color:var(--mid); font-size:12px; }
   .role { font-size:11px; font-weight:700; border-radius:6px; padding:2px 7px; background:#222733; color:var(--mid); } .role.admin { background:#1d3a6b; color:#cfe1ff; }
@@ -202,7 +203,7 @@
 <body>
 <div id="livebar" class="livebar"></div>
 <header>
-  <div class="hleft"><button class="gear" id="menu" aria-label="Menu">☰</button><h1 id="home" role="button" tabindex="0" title="Home" style="cursor:pointer"><img src="/icon-192.png" alt="">Self-Led Home Security System</h1></div>
+  <div class="hleft"><button class="gear" id="menu" aria-label="Menu">☰</button><h1 id="home" role="button" tabindex="0" title="Home" style="cursor:pointer"><img src="/icon-192.png" alt=""><span class="htitle">Self-Led Home Security System</span></h1></div>
   <div class="pills"><button class="sospill" id="sospill" aria-label="Emergency: press and hold">🚨 Hold for SOS</button><span id="sirenslot" style="display:contents"></span></div>
   <div class="status"><span id="dot" class="dot"></span><span id="st">connecting…</span></div>
 </header>
