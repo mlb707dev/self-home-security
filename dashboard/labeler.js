@@ -278,8 +278,9 @@ function start(connect) {
 
 // A clip recorded by this computer (recorder.js): file and thumbnail are moved in, then labelled.
 function addOwn(id, rec, file, thumb) {
-  fs.renameSync(file, cached(id));
-  if (thumb) { try { fs.renameSync(thumb, path.join(THUMBS, id + '.jpg')); rec.thumb = true; } catch {} }
+  const move = (from, to) => { try { fs.renameSync(from, to); } catch { fs.copyFileSync(from, to); fs.rmSync(from, { force: true }); } };   // another disk: copy
+  move(file, cached(id));
+  if (thumb) { try { move(thumb, path.join(THUMBS, id + '.jpg')); rec.thumb = true; } catch {} }
   store[id] = rec; save(); toCloud(); trimCache();
   if (!labelQueue.includes(id)) labelQueue.unshift(id);
 }

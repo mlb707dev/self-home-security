@@ -177,6 +177,22 @@ async function problem(key, on, title, body, urgent, okTitle, okBody, info, okIn
     await problem('disk', h.diskFreeGB != null && h.diskFreeGB < 5, `💽 Computer disk nearly full (${h.diskFreeGB} GB free)`, 'Old clips are trimmed automatically; if this persists, check the archive drive.', true);
   }
 
+  // Internet at home (e.g. a satellite link dropping): two well-known addresses, both must fail, two
+  // minutes running. Phones can't be told while it is down, so the outage is recorded as it starts and
+  // the alert goes out when the link is back, saying how long it was down.
+  {
+    const ok = r => r && r.status > 0 && r.status < 500;
+    const up = ok(await get('https://www.gstatic.com/generate_204')) || ok(await get('https://1.1.1.1/cdn-cgi/trace'));
+    const now = Date.now();
+    st.fails.net = up ? 0 : (st.fails.net || 0) + 1;
+    if (st.fails.net === 2) { st.netDown = now - 2 * 60e3; outage('net', true, '🌐 Internet is down at home', 'The home computer cannot reach the internet. Recording continues; alerts and the app from outside wait until it is back.'); log('internet down'); }
+    if (up && st.netDown) {
+      const since = st.netDown; st.netDown = 0; outage('net', false);
+      log(`internet back after ${lasted(now - since)}`);
+      await notify('🌐 Internet is back at home', `It was down ${lasted(now - since)} (${at(since)} to ${at(now)}). Recordings made meanwhile are on the home computer.`, true);
+    }
+  }
+
   // 5. monthly health recap by email (recap.js), once, on the 1st after 9 am
   try {
     const d = new Date(), recap = require('./recap.js'), m = recap.lastMonth(d);

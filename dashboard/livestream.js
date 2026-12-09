@@ -131,10 +131,10 @@ async function open(connect, id) {
     ...(silent(id) ? ['-an'] : ['-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-ar', '48000']),
     '-f', 'mp4', '-movflags', 'empty_moov+default_base_moof+frag_keyframe', '-frag_duration', '200000', '-flush_packets', '1', 'pipe:1'];
   const proc = spawn(ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-  const s = { proc, ffmpeg, init: null, gop: [], viewers: new Set(), until: Date.now() + LINGER, started: Date.now(), err: '' };
+  const s = { id, name: dev.name, proc, ffmpeg, init: null, gop: [], viewers: new Set(), until: Date.now() + LINGER, started: Date.now(), err: '', tape: null };
   proc.stderr.on('data', d => { s.err = (s.err + d).slice(-300); });
   // viewers receive whole boxes only (the header, then complete fragments), never a partial one
-  s.emit = b => { for (const v of s.viewers) v.write(b); };
+  s.emit = b => { for (const v of s.viewers) v.write(b); if (s.tape) s.tape.ws.write(b); };
   const read = boxReader(s);
   proc.stdout.on('data', read);
   proc.stdout.on('error', () => {});
@@ -142,7 +142,7 @@ async function open(connect, id) {
     // The camera announced a sound track but sent none: picture only for this camera for a while,
     // so the reconnect (and the next open) goes straight through.
     if (!s.init && /stream 0:[1-9].*(after EOF|codec parameters)|codec parameters for stream 0:[1-9]/i.test(s.err)) noSound.set(id, Date.now() + 30 * 60e3);
-    if (pool.get(id) === s) pool.delete(id); for (const v of s.viewers) v.end(); s.viewers.clear();
+    if (pool.get(id) === s) pool.delete(id); for (const v of s.viewers) v.end(); s.viewers.clear(); endTape(s);
   });
   return s;
 }
@@ -159,7 +159,10 @@ async function warm(connect, id, ms) {
   return true;
 }
 setInterval(() => {
-  for (const [id, s] of pool) if ((!s.viewers.size && Date.now() > s.until) || Date.now() - s.started > MAX) { pool.delete(id); try { s.proc.kill('SIGTERM'); } catch {} }
+  for (const [id, s] of pool) {
+    if ((!s.viewers.size && Date.now() > s.until) || Date.now() - s.started > MAX) { pool.delete(id); endTape(s); try { s.proc.kill('SIGTERM'); } catch {} }
+    else if (s.tape && !s.viewers.size && Date.now() - s.tape.left > 5e3) endTape(s);   // everyone left: the recording ends here
+  }
 }, 2e3);
 
 async function pipe(connect, id, res, onEnd) {
@@ -168,14 +171,42 @@ async function pipe(connect, id, res, onEnd) {
   if (res.socket) res.socket.setNoDelay(true);
   // Already running: the header, then the fragments since the last keyframe; the page jumps to the live edge.
   if (s.init) { res.write(s.init); for (const f of s.gop) res.write(f); }
+  startTape(s);
   const v = { write: b => res.write(b), end: () => { try { res.end(); } catch {} } };
   s.viewers.add(v);
   let gone = false;
-  const leave = () => { if (gone) return; gone = true; s.viewers.delete(v); s.until = Date.now() + LINGER; if (onEnd) onEnd(s.err); };
+  const leave = () => { if (gone) return; gone = true; s.viewers.delete(v); s.until = Date.now() + LINGER; if (s.tape && !s.viewers.size) s.tape.left = Date.now(); if (onEnd) onEnd(s.err); };
   res.on('close', leave);
   // A viewer that hangs up through a proxy may only half-close the connection: treat that as gone too.
   if (res.socket) res.socket.once('end', leave);
 }
+
+// Every live view is also recorded, from the moment someone starts watching until the last viewer
+// leaves (the same picture they saw), and handed to onTape (server.js files it as a "Live view"
+// recording in Activity). A stream kept warm with no one watching is never recorded.
+let onTape = null;
+const TAPES = path.join(os.tmpdir(), 'hc-live-tapes');
+function startTape(s) {
+  if (!onTape || s.tape) return;
+  try { fs.mkdirSync(TAPES, { recursive: true }); } catch {}
+  const file = path.join(TAPES, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp4`);
+  s.tape = { file, ws: fs.createWriteStream(file, { mode: 0o600 }), start: Date.now(), left: 0 };
+  s.tape.ws.on('error', () => {});
+  if (s.init) { s.tape.ws.write(s.init); for (const f of s.gop) s.tape.ws.write(f); }   // from the last full picture
+}
+function endTape(s) {
+  const t = s.tape; if (!t) return; s.tape = null;
+  const end = Date.now();
+  t.ws.end(() => {
+    let size = 0; try { size = fs.statSync(t.file).size; } catch {}
+    if (size < 50e3 || end - t.start < 2e3) return fs.rmSync(t.file, { force: true });   // opened and closed straight away
+    const thumb = t.file.replace(/\.mp4$/, '.jpg');
+    const p = spawn(s.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', t.file, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '5', '-y', thumb], { stdio: 'ignore' });
+    const done = () => { try { onTape({ camera: s.name, start: t.start, end }, t.file, fs.existsSync(thumb) ? thumb : null); } catch { fs.rmSync(t.file, { force: true }); } };
+    const k = setTimeout(() => p.kill('SIGKILL'), 15e3); p.on('exit', () => { clearTimeout(k); done(); }); p.on('error', () => { clearTimeout(k); done(); });
+  });
+}
+const setTapeHandler = f => { onTape = f; };
 
 // A still picture from a running stream: decoded from the last keyframe, so it is whole and current.
 function frame(id) {
@@ -195,4 +226,4 @@ const lastRun = new Map();
 setInterval(() => { for (const id of [...pool.keys(), ...sessions.keys()]) lastRun.set(id, Date.now()); }, 1000);
 const streaming = id => pool.has(id) || sessions.has(id) || Date.now() - (lastRun.get(id) || 0) < 10e3;
 
-module.exports = { file, pipe, warm, stop, streaming, frame, active: () => [...sessions.keys()], warmed: () => [...pool.keys()] };
+module.exports = { file, pipe, warm, stop, streaming, frame, setTapeHandler, active: () => [...sessions.keys()], warmed: () => [...pool.keys()] };

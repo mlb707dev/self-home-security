@@ -109,6 +109,7 @@ The watchdog runs every minute on its own (separate from the app) and repairs wh
 - The app or the camera hub not answering for 3 minutes: restarted, and again every 10 minutes while it stays down.
 - Every camera offline for 10 minutes while the hub answers: the hub is restarted (at most once an hour).
 - No camera event for 12 hours: the hub is restarted (at most every 6 hours), and you are told.
+- Internet at home dropping (for example a satellite link): kept in System health from when it went down, and when it is back your phone gets "🌐 Internet is back" with how long it was down (phones can't be reached while it is down; for that, use the Outside check above).
 - A backup upload that fails is retried on its own; the recording drive and disk are trimmed automatically.
 
 ### Monthly recap by email
@@ -125,6 +126,10 @@ emails, using its app password). Put the address to send it to in `~/homecam/rec
 To send one now as a test: `node ~/homecam/dashboard/recap.js --now` (last 30 days).
 
 ## Watching a recording
+
+Every live view is recorded too, from when you open it until you close it, and shows in Recent
+activity as a 📺 **Live view** card for that camera. It never sends an alert.
+
 
 Tap the picture to pause or play. The buttons on the picture are ⏸/▶, the speed button (it shows
 the speed playing now: **1×**, or **2×** in blue; tap to switch, and it stays until tapped again,

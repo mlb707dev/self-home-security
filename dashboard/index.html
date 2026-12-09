@@ -289,7 +289,7 @@ function tile(d) {
 }
 
 const TAGS = { person:'👤 Person', vehicle:'🚗 Vehicle', animal:'🐾 Animal' };
-const KIND = { doorbell:'Doorbell pressed', motion:'Motion', linked:'Linked recording' };
+const KIND = { doorbell:'Doorbell pressed', motion:'Motion', linked:'Linked recording', live:'Live view' };
 function tagsOf(evs) {
   const set = new Set(); evs.forEach(e => Object.keys(e.labels || {}).forEach(k => set.add(k)));
   return [...set].filter(k => TAGS[k]).map(k => `<span class="tag ${k}">${TAGS[k]}</span>`).join('');
@@ -301,8 +301,9 @@ function incidents(evs) {
   // motion); other cameras, linked ones included, get their own card at the same time.
   for (const e of evs) {
     let g = null;
+    if (e.type === 'live') { out.push({ evs:[e], first:e.start }); continue; }   // a live view is its own card, never merged
     for (let i = out.length - 1; i >= 0 && out[i].first - e.start < 90e3; i--)
-      if (out[i].evs[0].camera === e.camera && !out[i].evs.some(x => Math.abs(x.start - e.start) < 30e3 && x.type === e.type)) { g = out[i]; break; }
+      if (out[i].evs[0].camera === e.camera && out[i].evs[0].type !== 'live' && !out[i].evs.some(x => Math.abs(x.start - e.start) < 30e3 && x.type === e.type)) { g = out[i]; break; }
     if (g) { g.evs.push(e); g.first = e.start; } else out.push({ evs:[e], first:e.start });
   }
   for (const g of out) {
@@ -320,7 +321,7 @@ function incidents(evs) {
 function partnersOf(e, pool) {
   const by = new Map(), L = S.events && S.events.links, linked = L && Object.keys(L).length ? (L[e.camera] || []) : null;
   for (const x of pool || (S.events ? S.events.events : [])) {
-    if (x.camera === e.camera || !x.clip || Math.abs(x.start - e.start) > 90e3) continue;
+    if (x.camera === e.camera || !x.clip || x.type === 'live' || e.type === 'live' || Math.abs(x.start - e.start) > 90e3) continue;
     if (linked && !linked.includes(x.camera)) continue;
     const cur = by.get(x.camera);
     if (!cur || Math.abs(x.start - e.start) < Math.abs(cur.start - e.start)) by.set(x.camera, x);
@@ -339,7 +340,7 @@ function eventRows(evs, showCam) {
     const own = g.evs.filter(x => x.camera === e.camera);   // labels and picture come only from this row's camera
     const thumbEv = own.find(x => x.thumb && x.labels && x.labels.person) || own.find(x => x.thumb) || g.evs.find(x => x.thumb);
     const pic = thumbEv ? `<img class="thumb" alt="" loading="lazy" src="/thumb/${thumbEv.clip}.jpg" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ico',textContent:'🏃'}))">`
-      : `<div class="ico ${ring ? 'ring' : ''}">${ring ? '🔔' : e.type === 'linked' ? '🔗' : '🏃'}</div>`;
+      : `<div class="ico ${ring ? 'ring' : ''}">${ring ? '🔔' : e.type === 'linked' ? '🔗' : e.type === 'live' ? '📺' : '🏃'}</div>`;
     const dur = e.end && e.end > e.start ? Math.round((e.end - e.start) / 1000) + 's' : ring ? '' : 'ongoing';
     const title = showCam ? esc(e.camera) : KIND[e.type] || 'Motion';
     const sub = [showCam && e.type !== 'linked' ? (KIND[e.type] || 'Motion') : '', dur].filter(Boolean).join(' · ');

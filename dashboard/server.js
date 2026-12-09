@@ -211,6 +211,12 @@ const archive = require('./archive');
 const recorder = require('./recorder');
 const cloud = require('./cloud');
 // This computer's own recordings (motion / doorbell → clip), unless HOMECAM_RECORD=0.
+// Live views are recorded too (livestream.js) and kept as "Live view" recordings in Activity.
+if (livestream && labeler && process.env.HOMECAM_LABELS !== 'readonly') livestream.setTapeHandler((m, file, thumb) => {
+  const id = String(m.start) + String(Math.floor(Math.random() * 900) + 100);
+  labeler.addOwn(id, { camera: m.camera, start: m.start, dur: Math.max(1000, m.end - m.start), kind: 'live_view', liveView: true, labels: {}, at: Date.now(), own: true }, file, thumb);
+  console.log(new Date().toISOString(), 'recorded', m.camera, 'live view', Math.round((m.end - m.start) / 1000) + 's');
+});
 // Fast alerts come from the recorder: a doorbell press the instant it happens, and people or
 // animals from the live picture while the clip is still recording (see fastLook below).
 if (labeler && process.env.HOMECAM_LABELS !== 'readonly') recorder.start(live.connect, camsettings, labeler.addOwn, {
@@ -304,7 +310,7 @@ function merged() {
   const out = events.map(e => {
     // the camera's own clip first; otherwise a live-view recording that was running at that moment
     // (the maker's copy is preferred while its plan still records; this computer's copy otherwise)
-    const near = own => clips.find(([id, r]) => !r.live && !!r.own === own && !used.has(id) && r.camera === e.camera && Math.abs(r.start - e.start) < 90e3);
+    const near = own => clips.find(([id, r]) => !r.live && !r.liveView && !!r.own === own && !used.has(id) && r.camera === e.camera && Math.abs(r.start - e.start) < 90e3);
     const hit = near(false) || near(true)
       || clips.find(([, r]) => r.live && r.camera === e.camera && e.start >= r.start - 5e3 && e.start <= r.start + r.dur + 5e3);
     if (!hit) return e;
@@ -316,8 +322,8 @@ function merged() {
   for (const [id, r] of clips) {
     if (used.has(id) || r.live) continue;
     // our recording of a moment the maker also saved: show it once
-    if (r.own && clips.some(([, o]) => !o.own && !o.live && o.camera === r.camera && Math.abs(o.start - r.start) < 90e3)) continue;
-    out.push({ camera: r.camera, type: r.kind === 'ding' ? 'doorbell' : r.kind === 'on_demand_link' ? 'linked' : 'motion',
+    if (r.own && !r.liveView && clips.some(([, o]) => !o.own && !o.live && o.camera === r.camera && Math.abs(o.start - r.start) < 90e3)) continue;
+    out.push({ camera: r.camera, type: r.liveView ? 'live' : r.kind === 'ding' ? 'doorbell' : r.kind === 'on_demand_link' ? 'linked' : 'motion',
       start: r.start, end: r.start + r.dur, labels: r.labels, clip: id, thumb: !!r.thumb, src: 'clip' });
   }
   out.sort((a, b) => b.start - a.start);
@@ -1097,7 +1103,7 @@ const NAMES = { person: ['👤', 'Person'], vehicle: ['🚗', 'Vehicle'], animal
 setInterval(() => {
   if (!push.count() || !labeler) return;
   for (const e of merged().events) {
-    if (e.start < NOTE.started - 60e3 || Date.now() - e.start > 20 * 60e3) continue;
+    if (e.start < NOTE.started - 60e3 || Date.now() - e.start > 20 * 60e3 || e.type === 'live') continue;   // someone was watching: no alert from a live view
     for (const k of Object.keys(e.labels || {})) {
       if (!NAMES[k] || !seenOnce(k + '|' + e.camera + '|' + e.start)) continue;
       if (Date.now() - (FAST.get(k + '|' + e.camera) || 0) < 10 * 60e3) continue;   // already alerted from the live picture
