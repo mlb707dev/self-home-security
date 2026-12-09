@@ -24,6 +24,7 @@ const APPS = [   // sender match -> label shown on the post
 const DEFAULT_SENDERS = ['nextdoor.com', 'ring.com'];
 let lastCheck = 0, lastError = null, busy = false, onNew = null;
 
+const folderFor = cfg => cfg.folder || (/(^|\.)gmail\.com$|googlemail/i.test(cfg.host || '') ? '[Gmail]/All Mail' : 'INBOX');
 function readCfg() { try { return JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch { return null; } }
 function readItems() { try { return JSON.parse(fs.readFileSync(ITEMS, 'utf8')); } catch { return []; } }
 function save(file, data) { fs.writeFileSync(file + '.tmp', JSON.stringify(data), { mode: 0o600 }); fs.renameSync(file + '.tmp', file); }
@@ -161,7 +162,8 @@ async function check(force) {
     const c = await imap(cfg);
     try {
       await c.cmd(`LOGIN ${q(cfg.user)} ${q(cfg.pass)}`);
-      await c.cmd('EXAMINE INBOX');   // read-only: nothing is marked read
+      // Gmail: All Mail, so filters may label the emails and keep them out of the inbox.
+      await c.cmd(`EXAMINE ${q(folderFor(cfg))}`);   // read-only: nothing is marked read
       const d = new Date(Date.now() - KEEP), since = `${d.getUTCDate()}-${MON[d.getUTCMonth()]}-${d.getUTCFullYear()}`;
       const fr = cfg.senders.map(s => `FROM ${q(s)}`);
       const who = fr.length === 1 ? fr[0] : fr.slice(1).reduce((acc, f) => `OR ${acc} ${f}`, fr[0]);

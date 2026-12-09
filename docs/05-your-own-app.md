@@ -107,6 +107,9 @@ The home computer fetches everything, so phones never contact these sites.
      Ring Neighbors settings (Neighbors → ⚙ → Email notification settings) choose Weekly: it emails only a
      weekly summary; single Neighbors posts stay in its app.
    - In your own email, forward mail from `nextdoor.com` and `ring.com` to the new mailbox.
+   - Optional, in the new mailbox: filters that give each sender its own label (for example
+     "Nextdoor feed" and "Ring Neighbors feed") and skip the inbox. On Gmail the app reads All Mail,
+     so labelled mail is still found; other providers are read from the inbox.
    - Enter the mailbox and app password and tap **Save and check**.
    The home computer checks that mailbox every 2 minutes, read-only (nothing is marked read, moved
    or deleted), fetches only those senders' emails from the last 14 days, and shows each one tagged
