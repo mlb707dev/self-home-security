@@ -3,6 +3,12 @@
 // archive drive, so a stolen or burnt computer never takes unsent clips with it.
 //  - recent/<id>.hce : every clip, removed after RECENT_DAYS
 //  - keep/<id>.hce   : person / vehicle / doorbell clips, removed after KEEP_DAYS
+//  - thumb/<id>.hce  : each backed-up clip's picture, removed with its last clip copy
+//  - settings/latest.hcs and settings/<date>.hcs : this app's settings and history (the list in
+//    SETTINGS_FILES, never the hub login), sent hourly when they changed; dated copies kept 30 days
+// Recovery kit: one line holding the bucket details and the key (kit()), saved in a password
+// manager. On a new computer, restore(kit) brings back the settings and the list of recordings;
+// clips then come back from the cloud when played (clipStream()). See docs/04-backup-r2.md.
 // Clips are encrypted here (AES-256-GCM) before they leave; the bucket only ever holds
 // ciphertext. The key is ~/homecam/cloud-key: save a copy somewhere safe (the app shows it to
 // admins once asked), or the backups can't be opened. scripts/cloud-restore.js decrypts.
@@ -21,10 +27,24 @@ const RECENT_DAYS = +(process.env.HOMECAM_CLOUD_RECENT_DAYS || 30);
 const KEEP_DAYS = +(process.env.HOMECAM_CLOUD_KEEP_DAYS || 365);
 const CAP_GB = +(process.env.HOMECAM_CLOUD_CAP_GB || 100);
 const IMPORTANT = ['person', 'vehicle'];
+const SETTINGS_DAYS = 30;
+// What a new computer needs to carry on as before: settings, people and their sign-in links,
+// phones' notification subscriptions, recordings list and history. Not the hub's login
+// (.dashboard-cred: a new hub has its own), not the cloud files (the kit has those), not caches.
+const SETTINGS_FILES = ['cameras.json', 'camera-settings.json', 'dashboard-prefs.json', 'dashboard-users.json', '.dashboard-key',
+  '.tailscale-api', 'push-vapid.json', 'push-subs.json', 'clips.json', 'events.log', 'alert-history.json', 'outages.json',
+  'around.json', 'around-history.json', 'around-places.json', 'around-mail.json', 'around-mail-items.json', 'archive.json',
+  'watchdog.json', 'recap.json', 'tuning.json', 'warm-cameras.json', 'live-times.json', 'perf-history.json', 'brand'];
+const PENDING = path.join(DIR, 'restore-pending');
+const STATE = path.join(DIR, 'cloud-state.json');   // { settingsHash, settingsAt, kitSavedAt }
+let state = {}; try { state = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch {}
+const saveState = () => writeSecret(STATE, state);
 
 const writeSecret = (f, data) => { fs.writeFileSync(f + '.tmp', typeof data === 'string' ? data : JSON.stringify(data), { mode: 0o600 }); fs.renameSync(f + '.tmp', f); };
-function conf() { try { const c = JSON.parse(fs.readFileSync(CONF, 'utf8')); return c.endpoint && c.bucket && c.accessKeyId && c.secretAccessKey ? c : null; } catch { return null; } }
+let override = null;   // { conf, key } from a recovery kit (scripts/cloud-restore.js), nothing written
+function conf() { if (override) return override.conf; try { const c = JSON.parse(fs.readFileSync(CONF, 'utf8')); return c.endpoint && c.bucket && c.accessKeyId && c.secretAccessKey ? c : null; } catch { return null; } }
 function key() {
+  if (override) return override.key;
   try { const k = Buffer.from(fs.readFileSync(KEYFILE, 'utf8').trim(), 'base64'); if (k.length === 32) return k; } catch {}
   const k = crypto.randomBytes(32); writeSecret(KEYFILE, k.toString('base64') + '\n'); return k;
 }
@@ -41,16 +61,19 @@ const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 // turn in between: done in one go it froze the whole server for seconds (missed health checks).
 const CHUNK = 4 << 20, yieldNow = () => new Promise(r => setImmediate(r));
 async function shaBig(b) { const h = crypto.createHash('sha256'); for (let i = 0; i < b.length; i += CHUNK) { h.update(b.subarray(i, i + CHUNK)); await yieldNow(); } return h.digest('hex'); }
+const enc = s => encodeURIComponent(s).replace(/[!'()*]/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase());
 const hmac = (k, s) => crypto.createHmac('sha256', k).update(s).digest();
-async function s3(method, objKey, body, ms) {
+async function s3(method, objKey, body, ms, query) {
   const c = conf(); if (!c) throw new Error('cloud backup not set up');
   const region = c.region || 'auto';
   const u = new URL(c.endpoint.replace(/\/+$/, '') + '/' + encodeURIComponent(c.bucket) + '/' + objKey.split('/').map(encodeURIComponent).join('/'));
   const now = new Date(), amzDate = now.toISOString().replace(/[-:]|\.\d{3}/g, ''), day = amzDate.slice(0, 8);
+  const qs = Object.keys(query || {}).sort().map(k => enc(k) + '=' + enc(query[k])).join('&');
+  if (qs) u.search = qs;
   const payload = body && body.length > CHUNK ? await shaBig(body) : sha(body || '');
   const headers = { host: u.host, 'x-amz-content-sha256': payload, 'x-amz-date': amzDate };
   const signed = Object.keys(headers).sort();
-  const canon = [method, u.pathname, '', ...signed.map(h => `${h}:${headers[h]}`), '', signed.join(';'), payload].join('\n');
+  const canon = [method, u.pathname, qs, ...signed.map(h => `${h}:${headers[h]}`), '', signed.join(';'), payload].join('\n');
   const scope = `${day}/${region}/s3/aws4_request`;
   const sts = ['AWS4-HMAC-SHA256', amzDate, scope, sha(canon)].join('\n');
   const kSig = hmac(hmac(hmac(hmac('AWS4' + c.secretAccessKey, day), region), 's3'), 'aws4_request');
@@ -63,7 +86,6 @@ async function s3(method, objKey, body, ms) {
 
 // A link anyone can open, for one object, until it expires (S3 query-string signature, at most
 // 7 days). The bucket stays private: only this signed address reaches this one file.
-const enc = s => encodeURIComponent(s).replace(/[!'()*]/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase());
 function presign(objKey, secs) {
   const c = conf(); if (!c) throw new Error('cloud backup not set up');
   const region = c.region || 'auto';
@@ -135,6 +157,8 @@ async function expire() {
   const now = Date.now();
   for (const [k, e] of Object.entries(ledger)) {
     if (e.cls === 'share') { if (now < e.exp) continue; }
+    else if (e.cls === 'thumb') { const id = k.slice(6, -4); if (ledger['recent/' + id + '.hce'] || ledger['keep/' + id + '.hce'] || now - e.at < 864e5) continue; }
+    else if (e.cls === 'settings') { if (k === 'settings/latest.hcs' || now - e.at < SETTINGS_DAYS * 864e5) continue; }
     else { const days = e.cls === 'keep' ? KEEP_DAYS : RECENT_DAYS; if (now - e.at < days * 864e5) continue; }
     await s3('DELETE', k); delete ledger[k]; saveLedger();
   }
@@ -144,7 +168,7 @@ async function expire() {
 let lastExpire = 0, stuckSince = null;
 const fails = {};   // objKey -> { n, first, next, err }: clips waiting to be tried again
 async function pump() {
-  if (busy || !deps || !conf()) return;
+  if (busy || !deps || override || !conf()) return;
   busy = true;
   try {
     const store = deps.clips();
@@ -165,6 +189,13 @@ async function pump() {
     };
     for (const id of ids) { const r = store[id]; if (r.start > since && !r.live) await one(id, r, 'recent'); }
     for (const id of ids) { const r = store[id]; if (r.labeled && important(r) && r.start > Date.now() - KEEP_DAYS * 864e5) await one(id, r, 'keep'); }
+    if (deps.thumbPath) for (const id of ids) {   // each backed-up clip's picture, so a restored list has its pictures
+      if (ledger['thumb/' + id + '.hce'] || !(ledger['recent/' + id + '.hce'] || ledger['keep/' + id + '.hce'])) continue;
+      const f = deps.thumbPath(id); if (!fs.existsSync(f)) continue;
+      try { const body = await encrypt(await fs.promises.readFile(f), 'thumb:' + id); await s3('PUT', 'thumb/' + id + '.hce', body);
+        ledger['thumb/' + id + '.hce'] = { size: body.length, at: Date.now(), cls: 'thumb' }; saveLedger(); } catch { break; }
+    }
+    if (Date.now() - (state.settingsTry || 0) > 36e5) { state.settingsTry = Date.now(); await backupSettings().catch(e => { state.settingsError = String(e.message || e).slice(0, 160); saveState(); }); }
     for (const k of Object.keys(fails)) if (!ledger[k] && !store[k.replace(/^\w+\/|\.hce$/g, '')]) delete fails[k];   // gone from this computer
     if (Date.now() - lastExpire > 36e5) { await expire(); lastExpire = Date.now(); }
     const worst = Object.values(fails).sort((a, b) => a.first - b.first)[0];
@@ -202,7 +233,8 @@ function status() {
   const c = conf();
   return { configured: !!c, bucket: c ? c.bucket : null, host: c ? new URL(c.endpoint).host.replace(/^[^.]+\./, '…') : null,
     objects: Object.keys(ledger).length, usedGB: +(usedBytes() / 1e9).toFixed(2), capGB: CAP_GB, sent,
-    lastUpload: lastUpload || Object.values(ledger).reduce((m, e) => Math.max(m, e.at || 0), 0) || null, lastError, stuckSince, retrying: Object.keys(fails).length, busy };
+    lastUpload: lastUpload || Object.values(ledger).reduce((m, e) => Math.max(m, e.at || 0), 0) || null, lastError, stuckSince, retrying: Object.keys(fails).length, busy,
+    settingsAt: state.settingsAt || null, settingsError: state.settingsError || null, kitSavedAt: state.kitSavedAt || null, restoredAt: state.restoredAt || null };
 }
 const recoveryKey = () => key().toString('base64');
 
@@ -218,4 +250,166 @@ function backedUp(id, r) {
   return true;
 }
 
-module.exports = { start, kick, status, configure, recoveryKey, encrypt, s3, backedUp, share, shares, unshare };
+// ---- reading back ----
+const unxml = t => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+// Every object in the bucket (ListObjectsV2, 1000 at a time).
+async function list(prefix) {
+  const out = []; let token = null;
+  do {
+    const q = { 'list-type': '2', 'max-keys': '1000' }; if (prefix) q.prefix = prefix; if (token) q['continuation-token'] = token;
+    const xml = await (await s3('GET', '', null, 60e3, q)).text();
+    for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+      const g = n => { const x = new RegExp(`<${n}>([\\s\\S]*?)</${n}>`).exec(m[1]); return x ? unxml(x[1]) : ''; };
+      out.push({ key: g('Key'), size: +g('Size'), at: Date.parse(g('LastModified')) || Date.now() });
+    }
+    token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? unxml((/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml) || [])[1] || '') : null;
+  } while (token);
+  return out;
+}
+const get = async (objKey, ms) => Buffer.from(await (await s3('GET', objKey, null, ms || 600e3)).arrayBuffer());
+async function decrypt(buf, aad) {
+  if (buf.subarray(0, 4).toString() !== 'HCE1') throw new Error('not a backup file');
+  const d = crypto.createDecipheriv('aes-256-gcm', key(), buf.subarray(4, 16));
+  d.setAAD(Buffer.from(String(aad))); d.setAuthTag(buf.subarray(buf.length - 16));
+  const body = buf.subarray(16, buf.length - 16), out = [];
+  for (let i = 0; i < body.length; i += CHUNK) { out.push(d.update(body.subarray(i, i + CHUNK))); await yieldNow(); }
+  try { out.push(d.final()); } catch { throw new Error('wrong recovery key, or the file is damaged'); }
+  return Buffer.concat(out);
+}
+const clipKey = id => ledger['keep/' + id + '.hce'] ? 'keep/' + id + '.hce' : ledger['recent/' + id + '.hce'] ? 'recent/' + id + '.hce' : null;
+const hasClip = id => !!(conf() && clipKey(id));
+// A clip from the cloud as it arrives, so playback starts before the whole file is here:
+// { size, chunks } where chunks yields the opened video; the last step checks the GCM tag and
+// throws if the file was altered (the caller then throws away what it wrote).
+async function clipStream(id) {
+  const k = clipKey(id); if (!k || !conf()) return null;
+  const r = await s3('GET', k, null, 30 * 60e3);
+  const total = +r.headers.get('content-length') || 0; if (total < 33) throw new Error('backup file too small');
+  async function* chunks() {
+    let head = Buffer.alloc(0), d = null, tail = Buffer.alloc(0);
+    for await (const c of r.body) {
+      let b = Buffer.from(c);
+      if (!d) { head = Buffer.concat([head, b]); if (head.length < 16) continue;
+        if (head.subarray(0, 4).toString() !== 'HCE1') throw new Error('not a backup file');
+        d = crypto.createDecipheriv('aes-256-gcm', key(), head.subarray(4, 16)); d.setAAD(Buffer.from(String(id))); b = head.subarray(16); }
+      tail = Buffer.concat([tail, b]);
+      if (tail.length > 16) { const out = d.update(tail.subarray(0, tail.length - 16)); tail = tail.subarray(tail.length - 16); if (out.length) yield out; }
+    }
+    if (!d || tail.length !== 16) throw new Error('backup file cut short');
+    d.setAuthTag(tail);
+    try { const last = d.final(); if (last.length) yield last; } catch { throw new Error('backup file failed its check'); }
+  }
+  return { size: total - 32, chunks: chunks() };
+}
+// A clip's picture, written to `file` when the cloud has it. Misses are remembered for 10 minutes.
+const thumbMiss = new Map();
+async function fetchThumb(id, file) {
+  const k = 'thumb/' + id + '.hce';
+  if (!conf() || !ledger[k] || thumbMiss.get(id) > Date.now()) return false;
+  try { const b = await decrypt(await get(k, 60e3), 'thumb:' + id); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file + '.tmp', b); fs.renameSync(file + '.tmp', file); return true; }
+  catch { thumbMiss.set(id, Date.now() + 10 * 60e3); return false; }
+}
+
+// ---- settings ----
+function gather() {
+  const files = {};
+  const add = (rel, abs) => { try { const st = fs.statSync(abs);
+    if (st.isDirectory()) { for (const n of fs.readdirSync(abs)) add(rel + '/' + n, path.join(abs, n)); }
+    else if (st.isFile() && st.size < 50e6) files[rel] = fs.readFileSync(abs).toString('base64'); } catch {} };
+  for (const n of SETTINGS_FILES) add(n, path.join(DIR, n));
+  return files;
+}
+async function backupSettings(force) {
+  if (!conf()) return null;
+  const files = gather(), hash = sha(JSON.stringify(files));
+  if (!force && hash === state.settingsHash && Date.now() - (state.settingsAt || 0) < 7 * 864e5) return null;
+  const zip = await new Promise((ok, no) => require('zlib').gzip(Buffer.from(JSON.stringify({ v: 1, at: Date.now(), files })), (e, b) => e ? no(e) : ok(b)));
+  const body = await encrypt(zip, 'settings'), d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  for (const k of ['settings/latest.hcs', `settings/${day}.hcs`]) { await s3('PUT', k, body, 300e3); ledger[k] = { size: body.length, at: Date.now(), cls: 'settings' }; }
+  saveLedger();
+  Object.assign(state, { settingsHash: hash, settingsAt: Date.now(), settingsError: null }); saveState();
+  return { files: Object.keys(files).length, bytes: body.length };
+}
+
+// ---- recovery kit ----
+// One line for a password manager: the bucket details and the key, base64url JSON after a prefix.
+const KIT = 'HCKIT1-';
+function kit() {
+  const c = conf(); if (!c) throw new Error('cloud backup is not set up');
+  return KIT + Buffer.from(JSON.stringify({ e: c.endpoint, b: c.bucket, a: c.accessKeyId, s: c.secretAccessKey, r: c.region || 'auto', k: key().toString('base64') })).toString('base64url');
+}
+function parseKit(text) {
+  const t = String(text || '').replace(/\s+/g, '');
+  if (!t.startsWith(KIT)) throw new Error('that is not a recovery kit (it starts with ' + KIT + ')');
+  let j; try { j = JSON.parse(Buffer.from(t.slice(KIT.length), 'base64url').toString()); } catch { throw new Error('the recovery kit is cut short or mistyped'); }
+  const k = Buffer.from(String(j.k || ''), 'base64');
+  if (!j.e || !j.b || !j.a || !j.s || k.length !== 32) throw new Error('the recovery kit is incomplete');
+  return { conf: { endpoint: j.e, bucket: j.b, accessKeyId: j.a, secretAccessKey: j.s, region: j.r || 'auto' }, key: k };
+}
+const markKitSaved = () => { state.kitSavedAt = Date.now(); saveState(); };
+// For scripts/cloud-restore.js: work from a kit without touching this computer's files.
+const useKit = text => { override = parseKit(text); };
+
+// Restore on a new (or wiped) computer: checks the kit against the bucket, reads the newest
+// settings, rebuilds the list of what is in the bucket, and leaves it all in restore-pending/.
+// The server then restarts; applyPending(), first thing at start, moves the files into place
+// (the files being replaced go to before-restore-<time>/), before anything else reads them.
+async function restore(text) {
+  const kitv = parseKit(text);
+  const mine = conf(), myKey = (() => { try { return Buffer.from(fs.readFileSync(KEYFILE, 'utf8').trim(), 'base64'); } catch { return null; } })();
+  if (mine && myKey && !myKey.equals(kitv.key) && Object.keys(ledger).length)
+    throw new Error('this computer already backs up with a different key: restoring here would orphan those backups');
+  override = kitv;
+  try {
+    const bundle = await get('settings/latest.hcs', 300e3).catch(e => { throw new Error(/404/.test(e.message) ? 'no settings backup in this bucket yet' : 'could not reach the bucket: ' + e.message); });
+    const zip = await decrypt(bundle, 'settings');
+    const data = JSON.parse(await new Promise((ok, no) => require('zlib').gunzip(zip, (e, b) => e ? no(e) : ok(b.toString()))));
+    const objs = await list('');
+    let clips = {}; try { clips = JSON.parse(Buffer.from(data.files['clips.json'] || '', 'base64').toString() || '{}'); } catch {}
+    const led = {};
+    for (const o of objs) {
+      const cls = o.key.split('/')[0];
+      if (!['recent', 'keep', 'thumb', 'settings', 'share'].includes(cls)) continue;
+      const e = { size: o.size, at: o.at, cls };
+      if (cls === 'share') e.exp = o.at + 7 * 864e5;
+      if (cls === 'recent' || cls === 'keep') { const r = clips[o.key.slice(cls.length + 1, -4)]; if (r) { e.camera = r.camera; e.start = r.start; } }
+      led[o.key] = e;
+    }
+    fs.rmSync(PENDING, { recursive: true, force: true }); fs.mkdirSync(PENDING, { recursive: true, mode: 0o700 });
+    const allowed = rel => SETTINGS_FILES.some(n => rel === n || rel.startsWith(n + '/')) && !rel.split('/').some(p => p === '..' || p === '');
+    let n = 0;
+    for (const [rel, b64] of Object.entries(data.files || {})) {
+      if (!allowed(rel)) continue;
+      const dst = path.join(PENDING, 'files', rel); fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.writeFileSync(dst, Buffer.from(b64, 'base64'), { mode: 0o600 }); n++;
+    }
+    writeSecret(path.join(PENDING, 'cloud.json'), kitv.conf);
+    writeSecret(path.join(PENDING, 'cloud-key'), kitv.key.toString('base64') + '\n');
+    writeSecret(path.join(PENDING, 'cloud-ledger.json'), led);
+    const count = c => Object.keys(led).filter(k => k.startsWith(c + '/')).length;
+    return { files: n, backedUpAt: data.at, recent: count('recent'), keep: count('keep'), thumbs: count('thumb') };
+  } finally { override = null; }
+}
+let applied = false;
+function applyPending() {
+  if (applied || !fs.existsSync(path.join(PENDING, 'cloud-key'))) return false;
+  applied = true;
+  const keep = path.join(DIR, 'before-restore-' + new Date().toISOString().replace(/[:.]/g, '-'));
+  fs.mkdirSync(keep, { recursive: true, mode: 0o700 });
+  const place = (src, rel) => {
+    const dst = path.join(DIR, rel);
+    if (fs.existsSync(dst)) { fs.mkdirSync(path.dirname(path.join(keep, rel)), { recursive: true }); fs.renameSync(dst, path.join(keep, rel)); }
+    fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.renameSync(src, dst);
+  };
+  const walk = (abs, rel) => { for (const n of fs.readdirSync(abs)) { const a = path.join(abs, n), r = rel ? rel + '/' + n : n; fs.statSync(a).isDirectory() ? walk(a, r) : place(a, r); } };
+  if (fs.existsSync(path.join(PENDING, 'files'))) walk(path.join(PENDING, 'files'), '');
+  for (const n of ['cloud.json', 'cloud-ledger.json', 'cloud-key']) place(path.join(PENDING, n), n);
+  fs.rmSync(PENDING, { recursive: true, force: true });
+  try { ledger = JSON.parse(fs.readFileSync(LEDGER, 'utf8')); } catch {}
+  Object.assign(state, { restoredAt: Date.now(), kitSavedAt: state.kitSavedAt || Date.now(), settingsHash: null }); saveState();
+  console.log(new Date().toISOString(), 'restored from cloud backup; replaced files kept in', path.basename(keep));
+  return true;
+}
+
+module.exports = { start, kick, status, configure, recoveryKey, encrypt, s3, backedUp, share, shares, unshare,
+  list, get, decrypt, clipStream, hasClip, fetchThumb, backupSettings, kit, parseKit, markKitSaved, useKit, restore, applyPending, SETTINGS_FILES };

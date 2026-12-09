@@ -56,19 +56,28 @@ function download(id) {
   const st = { file: cached(id) + '.part', size: 0, written: 0, done: false, failed: false };
   st.promise = (async () => {
     try {
-      const c = await connectFn();
-      const cam = await camByName(c, r.camera);
-      if (!cam) throw new Error('camera gone');
-      const mo = await cam.getVideoClip(id);
-      const buf = await c.mediaManager.convertMediaObjectToBuffer(mo, mo.mimeType || 'video/mp4');
-      const fd = fs.openSync(st.file, 'w', 0o600);
-      try {
+      // From the camera's own cloud first; a clip it no longer has (too old, this computer's own
+      // recordings, or a computer restored from backup) comes back from the cloud backup.
+      const fromCamera = async () => {
+        const c = await connectFn();
+        const cam = await camByName(c, r.camera);
+        if (!cam) throw new Error('camera gone');
+        const mo = await cam.getVideoClip(id);
+        const buf = await c.mediaManager.convertMediaObjectToBuffer(mo, mo.mimeType || 'video/mp4');
         if (buf.slice(0, 8).toString().startsWith('http')) {
           const res = await fetch(buf.toString().trim());
           if (!res.ok) throw new Error('clip download ' + res.status);
-          st.size = +res.headers.get('content-length') || 0;
-          for await (const chunk of res.body) { fs.writeSync(fd, chunk); st.written += chunk.length; }
-        } else { st.size = buf.length; fs.writeSync(fd, buf); st.written = buf.length; }
+          return { size: +res.headers.get('content-length') || 0, chunks: res.body };
+        }
+        return { size: buf.length, chunks: [buf] };
+      };
+      let src;
+      if (r.own && cloud && cloud.hasClip(id)) src = await cloud.clipStream(id);
+      else try { src = await fromCamera(); } catch (e) { if (!(cloud && cloud.hasClip(id))) throw e; src = await cloud.clipStream(id); }
+      const fd = fs.openSync(st.file, 'w', 0o600);
+      try {
+        st.size = src.size;
+        for await (const chunk of src.chunks) { fs.writeSync(fd, chunk); st.written += chunk.length; }
       } finally { fs.closeSync(fd); }
       st.size = st.written;
       fs.renameSync(st.file, cached(id)); st.file = cached(id); st.done = true;

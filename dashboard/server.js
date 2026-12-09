@@ -7,6 +7,9 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+// A restore from the cloud backup leaves its files in ~/homecam/restore-pending/: put them in place
+// before any part of the app reads its settings (see cloud.js).
+try { require('./cloud').applyPending(); } catch (e) { console.error('restore failed to apply:', e.message); }
 
 const HOME = os.homedir();
 // Tuning without editing the background job: ~/homecam/tuning.json, read once at start (restart the
@@ -610,7 +613,7 @@ http.createServer(async (req, res) => {
   const th = /^\/thumb\/(\d{5,30})\.jpg$/.exec(url.pathname);
   if (th && labeler) {
     const f = labeler.thumbPath(th[1]);
-    if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+    if (!fs.existsSync(f) && !(await cloud.fetchThumb(th[1], f))) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=604800' });
     return fs.createReadStream(f).pipe(res);
   }
@@ -885,6 +888,27 @@ http.createServer(async (req, res) => {
       }
       // The key that opens the backups: shown to an admin who asks, to save in a password manager.
       if (url.pathname === '/api/cloud/key' && j.confirm === true) { console.log(new Date().toISOString(), 'cloud recovery key shown to', me.name); return json(res, 200, { key: cloud.recoveryKey() }); }
+      // The recovery kit (bucket details + key in one line) for the password manager, and the
+      // admin's word that it is saved there.
+      if (url.pathname === '/api/cloud/kit' && j.confirm === true) {
+        try { const k = cloud.kit(); console.log(new Date().toISOString(), 'cloud recovery kit shown to', me.name); return json(res, 200, { kit: k }); }
+        catch (e) { return json(res, 400, { error: String(e.message || e) }); }
+      }
+      if (url.pathname === '/api/cloud/kit-saved') { cloud.markKitSaved(); return json(res, 200, cloud.status()); }
+      if (url.pathname === '/api/cloud/settings-now') {
+        try { const r = await cloud.backupSettings(true); return json(res, 200, { ...cloud.status(), sent: r }); }
+        catch (e) { return json(res, 400, { error: String(e.message || e).slice(0, 200) }); }
+      }
+      // Restore from a recovery kit, then restart so every part of the app starts from it.
+      if (url.pathname === '/api/cloud/restore') {
+        try {
+          const r = await cloud.restore(j.kit);
+          console.log(new Date().toISOString(), 'restore from cloud backup started by', me.name);
+          json(res, 200, { ok: true, ...r });
+          setTimeout(() => process.exit(0), 1500);
+          return;
+        } catch (e) { return json(res, 400, { error: String(e.message || e).slice(0, 200) }); }
+      }
       json(res, 404, { error: 'not found' });
     });
   }
@@ -995,7 +1019,7 @@ http.createServer(async (req, res) => {
 // and each camera's own settings (zones, sensitivity, "show") apply before anything is sent.
 const pushContact = () => (selfDNS ? 'https://' + selfDNS : undefined);
 // Offsite backup: sends each clip as soon as it lands (see cloud.js); warns once if the ceiling is reached.
-if (labeler && process.env.HOMECAM_LABELS !== 'readonly') cloud.start({ clips: labeler.clips, cachedPath: labeler.cachedPath },
+if (labeler && process.env.HOMECAM_LABELS !== 'readonly') cloud.start({ clips: labeler.clips, cachedPath: labeler.cachedPath, thumbPath: labeler.thumbPath },
   () => notify('around', { title: '☁️ Cloud backup is full', body: 'New clips are not being sent offsite. Open Customize to check.', url: '/#/customize', tag: 'cloudfull' }, 'cloudfull', 864e5));
 const NOTE = { started: Date.now(), seen: new Set(), cool: new Map(), aroundReady: false };
 // Alert history: every alert that reached at least one phone, kept 30 days (last 300). A tap on a

@@ -1401,7 +1401,7 @@ function renderPerf() {
 }
 
 // ---- recordings and backups (admins) ----
-async function openBackups() { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'backups'; S.bMsg = ''; S.bForm = false; S.bKey = null; window.scrollTo(0, 0); await loadMe(); render(); }
+async function openBackups() { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'backups'; S.bMsg = ''; S.bForm = false; S.bKey = null; S.bKit = null; S.bRestore = false; window.scrollTo(0, 0); await loadMe(); render(); }
 async function loadMe() { try { S.me = await (await fetch('/api/me', { cache:'no-store' })).json(); } catch {} }
 function renderBackups() {
   const M = S.me || {}, R = M.recorder, D = M.drive, C = M.cloud || {};
@@ -1415,7 +1415,15 @@ function renderBackups() {
   const out = O.set ? line('🛰️', 'Outside check', `Calling ${esc(O.host)} every minute${O.lastOk ? ', last answer ' + ago(O.lastOk) : ''}. If the calls stop (power or internet out, or this computer down), that service alerts you.`, O.last && !O.last.ok ? 'The last call did not get through.' : '')
     : line('🛰️', 'Outside check', 'Not set up. This computer can\'t report its own outage: an outside service can. Make a free check at Healthchecks.io (or similar) with period 1 minute and grace 5 minutes, turn on its email or app alerts, and paste its ping address here.');
   const cld = !C.configured ? line('☁️', 'Cloud backup', 'Not set up yet. Every clip would be sent offsite, encrypted, the moment it lands here.')
-    : line('☁️', 'Cloud backup', `${esc(C.bucket)} · ${C.objects} files, ${C.usedGB} of ${C.capGB} GB · ${C.busy ? 'sending now' : C.lastUpload ? 'last sent ' + ago(C.lastUpload) : 'nothing sent yet'}. Every clip goes first, the moment it lands; ordinary motion is kept 30 days, people, vehicles and doorbell presses 12 months.`, C.lastError);
+    : line('☁️', 'Cloud backup', `${esc(C.bucket)} · ${C.objects} files, ${C.usedGB} of ${C.capGB} GB · ${C.busy ? 'sending now' : C.lastUpload ? 'last sent ' + ago(C.lastUpload) : 'nothing sent yet'}. Every clip goes first, the moment it lands; ordinary motion is kept 30 days, people, vehicles and doorbell presses 12 months. Settings, people, phones and history ${C.settingsAt ? 'backed up ' + ago(C.settingsAt) : 'not backed up yet'} (hourly when they change).${C.restoredAt ? ' Restored from backup ' + ago(C.restoredAt) + '.' : ''}`, C.lastError || C.settingsError);
+  const kitWarn = C.configured && !C.kitSavedAt ? `<div class="warn" style="margin-top:10px">Save your recovery kit in your password manager. Without it, the backups can't be opened if this computer is lost. Tap <b>Recovery kit</b> below.</div>` : '';
+  const kitBox = S.bKit ? `<div class="warn" style="margin-top:10px">Recovery kit: one line that holds the bucket details and the key. Anyone with it can open your recordings, so keep it only in your password manager.
+      <form id="kitForm" autocomplete="on" style="margin-top:8px"><input class="field" name="username" autocomplete="username" value="Home security recovery kit" readonly style="margin:0 0 6px"><input class="field" id="kitText" name="password" type="password" autocomplete="new-password" readonly style="margin:0">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="chip" id="kitShow">Show</button><button type="button" class="chip" id="kitCopy">Copy</button><button type="submit" class="chip" id="kitDone">I saved it</button></div></form>
+      <div style="margin-top:8px;font-size:13px">On iPhone: tap Copy, open the Passwords app, tap +, name it "Home security recovery kit" and paste it as the password.</div></div>` : '';
+  const restoreBox = S.bRestore ? `<div class="note" style="margin-top:10px"><b>Restore from backup</b>: for a new or wiped home computer. Brings back cameras' settings, people and their sign-in links, phones' alerts, Around you, history and the list of recordings; recordings themselves come back from the cloud when played. This screen restarts when it's done.
+      <form id="rForm" autocomplete="on" style="margin-top:8px"><input class="field" name="username" autocomplete="username" value="Home security recovery kit" readonly style="margin:0 0 6px"><input class="field" id="rKit" name="password" type="password" autocomplete="current-password" placeholder="Recovery kit (from your password manager)" style="margin:0">
+      <button type="submit" class="big-btn red" id="rGo" style="margin-top:8px">Restore</button></form></div>` : '';
   const form = `<div class="note" style="margin-top:10px">In your storage provider (for Cloudflare: R2 → your bucket → Manage API tokens), create a key with <b>Object Read &amp; Write</b> for <b>this one bucket only</b>, then paste its details here. They are stored only on this computer and never shown again.</div>
     <div style="margin-top:8px">
       <input class="field" id="cEnd" placeholder="Endpoint, e.g. https://<account>.r2.cloudflarestorage.com" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -1427,10 +1435,41 @@ function renderBackups() {
   $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec">Recordings and backups</h2>
     ${rec}${drv}${cld}${out}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input class="field" id="oUrl" placeholder="Outside check ping address (https://…)" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:220px;margin:0"><button class="chip" id="oSave">${O.set ? 'Change' : 'Save'}</button>${O.set ? '<button class="chip" id="oOff">Remove</button>' : ''}</div>
-    ${!C.configured || S.bForm ? form : `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="chip" id="cChange">Change cloud settings</button><button class="chip" id="cKey">Show recovery key</button></div>`}
-    ${S.bKey ? `<div class="warn" style="margin-top:10px">Recovery key: save it in your password manager now. Without it, nobody (you included) can open the cloud backups if this computer is lost.<div style="font-family:ui-monospace,monospace;word-break:break-all;margin-top:8px;user-select:all">${esc(S.bKey)}</div></div>` : ''}
+    ${kitWarn}
+    ${!C.configured || S.bForm ? form : `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="chip" id="cKit">Recovery kit</button><button class="chip" id="cSetNow">Back up settings now</button><button class="chip" id="cChange">Change cloud settings</button></div>`}
+    ${kitBox}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="chip" id="cRestore">${S.bRestore ? 'Cancel restore' : 'Restore from backup'}</button></div>
+    ${restoreBox}
     <div id="bmsg">${S.bMsg ? `<div class="note">${esc(S.bMsg)}</div>` : ''}</div>`;
-  $('back').onclick = () => { S.view = null; S.bKey = null; S.bVals = null; window.scrollTo(0, 0); render(); };
+  $('back').onclick = () => { S.view = null; S.bKey = null; S.bKit = null; S.bRestore = false; S.bVals = null; window.scrollTo(0, 0); render(); };
+  const cpost = async (p, body) => { const r = await fetch(p, { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(body || {}) }).catch(() => null);
+    return { ok: !!(r && r.ok), j: r ? await r.json().catch(() => ({})) : {} }; };
+  const ck = $('cKit'); if (ck) ck.onclick = async () => {
+    if (S.bKit) { S.bKit = null; return renderBackups(); }
+    if (!confirm('Show the recovery kit? Anyone who has it can open your recordings. Keep it only in your password manager.')) return;
+    const r = await cpost('/api/cloud/kit', { confirm:true }); S.bKit = r.ok ? r.j.kit : null; S.bMsg = r.ok ? '' : '⚠ ' + (r.j.error || 'Could not load the kit.'); renderBackups();
+  };
+  if ($('kitText')) {
+    $('kitText').value = S.bKit;
+    $('kitShow').onclick = () => { const t = $('kitText'); t.type = t.type === 'password' ? 'text' : 'password'; $('kitShow').textContent = t.type === 'password' ? 'Show' : 'Hide'; };
+    $('kitCopy').onclick = async () => { try { await navigator.clipboard.writeText(S.bKit); $('kitCopy').textContent = 'Copied'; } catch { $('kitText').type = 'text'; $('kitText').select(); } };
+    $('kitForm').onsubmit = async e => { e.preventDefault(); await cpost('/api/cloud/kit-saved', {}); S.bKit = null; S.bMsg = '✅ Noted. Keep that password manager entry: it is all a new computer needs to get everything back.'; await loadMe(); renderBackups(); };
+  }
+  const sn = $('cSetNow'); if (sn) sn.onclick = async () => { sn.disabled = true; sn.textContent = 'Backing up…'; const r = await cpost('/api/cloud/settings-now', {});
+    S.bMsg = r.ok ? '✅ Settings, people, phones and history are backed up.' : '⚠ ' + (r.j.error || 'Could not back up.'); await loadMe(); renderBackups(); };
+  $('cRestore').onclick = () => { S.bRestore = !S.bRestore; renderBackups(); if (S.bRestore && $('rKit')) $('rKit').focus(); };
+  if ($('rForm')) $('rForm').onsubmit = async e => {
+    e.preventDefault();
+    const kit = $('rKit').value.trim(); if (!kit) return $('rKit').focus();
+    if (!confirm('Restore from the cloud backup? This computer\'s current settings are set aside (kept in a before-restore folder) and replaced by the backup. The app restarts.')) return;
+    const b = $('rGo'); b.disabled = true; b.textContent = 'Restoring…';
+    const r = await cpost('/api/cloud/restore', { kit });
+    if (!r.ok) { S.bMsg = '⚠ ' + (r.j.error || 'Could not reach this computer.'); b.disabled = false; b.textContent = 'Restore'; return renderBackups(); }
+    S.bRestore = false;
+    $('bmsg').innerHTML = `<div class="note">✅ Backup from ${esc(new Date(r.j.backedUpAt).toLocaleString())} found: ${r.j.files} settings files, ${r.j.recent + r.j.keep} recordings. Restarting…</div>`;
+    for (let i = 0; i < 60; i++) { await new Promise(ok => setTimeout(ok, 2000)); const m = await fetch('/api/me', { cache:'no-store' }).catch(() => null); if (m && i > 1) return location.reload(); }
+    $('bmsg').innerHTML = '<div class="note">The app has not come back yet. Give it a minute, then reopen it.</div>';
+  };
   if ($('cEnd') && S.bVals) { $('cEnd').value = S.bVals.endpoint || ''; $('cBkt').value = S.bVals.bucket || ''; $('cId').value = S.bVals.accessKeyId || ''; $('cSec').value = S.bVals.secretAccessKey || ''; }
   const ch = $('cChange'); if (ch) ch.onclick = () => { S.bForm = true; renderBackups(); };
   const oPost = async body => { const r = await fetch('/api/outside', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(body) }).catch(() => null);
@@ -1448,7 +1487,7 @@ function renderBackups() {
     S.bVals = body;   // kept only in this screen's memory, so a typo doesn't mean typing everything again
     const r = await fetch('/api/cloud/config', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(body) }).catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
-    if (r && r.ok) { S.bForm = false; S.bVals = null; S.bMsg = '✅ Cloud backup is on. Clips start sending now. Next: tap "Show recovery key" and save it in your password manager.'; await loadMe(); }
+    if (r && r.ok) { S.bForm = false; S.bVals = null; S.bMsg = '✅ Cloud backup is on. Clips start sending now. Next: tap "Recovery kit" and save it in your password manager.'; await loadMe(); }
     else S.bMsg = '⚠ ' + (j.error || 'Could not reach this computer.');
     renderBackups();
   };

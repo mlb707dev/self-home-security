@@ -70,13 +70,48 @@ Offsite comes **first**: every clip is sent the moment it lands on the camera co
 
 - `recent/<id>.hce`: every clip, removed after **30 days**.
 - `keep/<id>.hce`: people, vehicles and doorbell presses, removed after **12 months**. Copied once labels arrive.
-- **Encrypted on the computer** (AES-256-GCM) before upload, so the provider only stores ciphertext. The key lives on the camera computer; in the app, **☰ → Recordings and backups → Show recovery key**, and save it in a password manager. Without it, nobody can open the backups.
+- `thumb/<id>.hce`: each backed-up clip's picture for the Activity list, removed with its last clip copy.
+- `settings/latest.hcs` (plus a dated copy kept 30 days): the app's settings, people and their sign-in links, phones' notification subscriptions, Around you, alert and outage history, and the list of recordings. Sent hourly when something changed (or **Back up settings now**). Never the camera hub's own login, since a new hub has its own.
+- **Encrypted on the computer** (AES-256-GCM) before upload, so the provider only stores ciphertext. The key lives on the camera computer. Without it, nobody can open the backups.
 - **100 GB ceiling.** If the next upload would cross it, sending stops and the owner gets one notification; nothing is deleted early.
 - Works with any S3-compatible storage (R2, Backblaze B2, S3). No extra software to install.
 
 Setup: create the bucket and its **Object Read & Write** key as above, then in the app open **☰ → Recordings and backups** and paste the endpoint (for R2: `https://<account id>.r2.cloudflarestorage.com`), bucket name, access key ID and secret. The app sends a test file before saving, and the key is stored only on the camera computer.
 
-Restore: download `.hce` files from the provider's web console, then run `node scripts/cloud-restore.js <recovery key> <file.hce>`. Each one opens as a normal `.mp4`.
+## Recovery kit (do this once)
+
+In the app: **☰ → Recordings and backups → Recovery kit**. The kit is one line (starting `HCKIT1-`) holding the bucket details and the key, everything a new computer needs. Save it in a password manager, for example the iPhone Passwords app or 1Password (or similar): tap **Copy**, add a new entry named "Home security recovery kit" and paste it as the password, then tap **I saved it**. The screen keeps reminding you until you do.
+
+Anyone with the kit can open the recordings, so keep it only in the password manager.
+
+## Restore
+
+**A new or wiped home computer:** set it up with the earlier guides (camera hub, then this app) and sign in as admin. Then go to **☰ → Recordings and backups → Restore from backup** and fill in the kit from your password manager (the field accepts autofill). The app:
+
+1. checks the kit against the bucket,
+2. reads the newest settings backup,
+3. sets the current files aside in `~/homecam/before-restore-<time>/`, and
+4. restarts.
+
+After the restart, you get back:
+
+- cameras' settings,
+- people and their personal links,
+- phones' alerts (no re-subscribing),
+- Around you, and
+- history.
+
+Activity lists the recordings again, and each one comes back from the cloud the first time it's played (it starts playing while it downloads).
+
+**On any computer, without the app** (Node installed):
+
+```
+node scripts/cloud-restore.js <kit> --all <folder>
+```
+
+This downloads every recording as `<camera> <date time>.mp4`, and puts the settings backup in `<folder>/settings/`.
+
+**Single files:** download `.hce` files from the provider's web console, then run `node scripts/cloud-restore.js <recovery key> <file.hce>`.
 
 ## Expected cost
 
