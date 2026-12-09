@@ -2212,7 +2212,7 @@ async function load() {
     const dv = await rd.json();
     S.devices = dv.devices || []; S.linked = !!dv.linked;
     // an update was installed while this page sat open: load the new page (never mid live view or mid edit)
-    if (dv.v) { if (S.v && S.v !== dv.v && !S.liveOn && !S.view && !editing() && !document.querySelector('.sheetbg, .bigview, .drawer')) { location.reload(); return; } S.v = S.v || dv.v; }   // never while a recording, sheet or menu is open
+    if (dv.v) { if (S.v && S.v !== dv.v && !S.liveOn && !S.view && !editing() && Date.now() - alertOpenedAt > 60e3 && !document.querySelector('.sheetbg, .bigview, .drawer')) { location.reload(); return; } S.v = S.v || dv.v; }   // never while a recording, sheet or menu is open, nor in the minute after a tapped alert (its recording may still be loading: a reload then dropped the owner on the home screen)
     loadSirens();
     if (!S.aroundAt || Date.now() - S.aroundAt > 5 * 60e3) loadAround();
     if (!S.me) { try { S.me = await (await fetch('/api/me', { cache:'no-store' })).json(); maybeWelcome(); if (S.view === 'around' && !S.aSetup) render(); } catch {} }   // opened straight onto Around you: show the admin's ⚙ Set up
