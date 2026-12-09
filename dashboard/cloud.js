@@ -189,11 +189,13 @@ async function pump() {
     };
     for (const id of ids) { const r = store[id]; if (r.start > since && !r.live) await one(id, r, 'recent'); }
     for (const id of ids) { const r = store[id]; if (r.labeled && important(r) && r.start > Date.now() - KEEP_DAYS * 864e5) await one(id, r, 'keep'); }
+    let thumbs = 0;   // at most 40 a pass, so a first backfill never holds up the next clip
     if (deps.thumbPath) for (const id of ids) {   // each backed-up clip's picture, so a restored list has its pictures
+      if (thumbs >= 40) break;
       if (ledger['thumb/' + id + '.hce'] || !(ledger['recent/' + id + '.hce'] || ledger['keep/' + id + '.hce'])) continue;
       const f = deps.thumbPath(id); if (!fs.existsSync(f)) continue;
       try { const body = await encrypt(await fs.promises.readFile(f), 'thumb:' + id); await s3('PUT', 'thumb/' + id + '.hce', body);
-        ledger['thumb/' + id + '.hce'] = { size: body.length, at: Date.now(), cls: 'thumb' }; saveLedger(); } catch { break; }
+        ledger['thumb/' + id + '.hce'] = { size: body.length, at: Date.now(), cls: 'thumb' }; saveLedger(); thumbs++; } catch { break; }
     }
     if (Date.now() - (state.settingsTry || 0) > 36e5) { state.settingsTry = Date.now(); await backupSettings().catch(e => { state.settingsError = String(e.message || e).slice(0, 160); saveState(); }); }
     for (const k of Object.keys(fails)) if (!ledger[k] && !store[k.replace(/^\w+\/|\.hce$/g, '')]) delete fails[k];   // gone from this computer
