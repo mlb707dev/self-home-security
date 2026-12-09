@@ -1606,7 +1606,8 @@ function videoControls(v, soundBtn, speedEl, layer) {
   soundBtn.onclick = () => { v.muted = !v.muted; if (!v.muted && v.volume < 0.2) v.volume = 1; v.play().catch(() => {}); paint(); };
   v.addEventListener('volumechange', paint); paint();
   if (!speedEl || !layer) return;
-  // Layer over the picture (not the control bar): hold = 2x while held, tap = play/pause,
+  // Layer over the picture (not the control bar): hold = 2x, and it stays 2x after letting go;
+  // at 2x a tap goes back to normal speed, at normal speed a tap = play/pause,
   // double tap on the right third = forward 10 s, on the left third = back 10 s (keep tapping to add more),
   // double tap in the middle = zoom in there, or back out (like a phone's photo viewer).
   let t = null, fast = false, downAt = 0, tapT = null, lastTap = 0, lastSide = 0, skipT = null, skipped = 0;
@@ -1625,7 +1626,7 @@ function videoControls(v, soundBtn, speedEl, layer) {
   layer.addEventListener('pointerdown', e => {
     e.preventDefault(); clearTimeout(t); downAt = Date.now(); px = e.clientX; py = e.clientY; moved = false;
     if (!e.isPrimary || layer.dataset.pinch) return;   // a second finger means a pinch-zoom, not hold-for-2x
-    t = setTimeout(() => { if (layer.dataset.pinch) return; fast = true; v.playbackRate = 2; speedEl.classList.add('on'); if (v.paused) v.play().catch(() => {}); if (navigator.vibrate) navigator.vibrate(20); }, 250);
+    t = setTimeout(() => { if (layer.dataset.pinch) return; fast = true; v.dataset.rate = '2'; v.defaultPlaybackRate = 2; v.playbackRate = 2; speedEl.classList.add('on'); if (v.paused) v.play().catch(() => {}); if (navigator.vibrate) navigator.vibrate(20); }, 250);
   });
   const up = e => {
     clearTimeout(t);
@@ -1636,7 +1637,9 @@ function videoControls(v, soundBtn, speedEl, layer) {
       if (side && (now - lastTap < 300 || skipEl.classList.contains('on')) && side === lastSide) { clearTimeout(tapT); tapT = null; skip(side); lastTap = now; return; }
       lastTap = now; lastSide = side; skipped = skipEl.classList.contains('on') ? skipped : 0;
       // a single tap waits a moment to be sure it isn't the first of a double tap
-      clearTimeout(tapT); tapT = setTimeout(() => { tapT = null; if (!skipEl.classList.contains('on')) v.paused ? v.play().catch(() => {}) : v.pause(); }, 300);
+      clearTimeout(tapT); tapT = setTimeout(() => { tapT = null; if (skipEl.classList.contains('on')) return;
+        if (v.dataset.rate === '2') { v.dataset.rate = '1'; v.defaultPlaybackRate = v.playbackRate = 1; return; }   // a tap at 2x: back to normal speed
+        v.paused ? v.play().catch(() => {}) : v.pause(); }, 300);
     }
   };
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(x => layer.addEventListener(x, up));
@@ -1775,7 +1778,7 @@ function openClip(e, set, start) {
     <div class="vwrap"><video id="vid" playsinline autoplay muted preload="auto" disableremoteplayback x-webkit-airplay="deny"></video><div class="holdlayer" id="vlayer"></div><div class="speed" id="vspeed">2× ▶▶</div>
       <div class="vscrub" id="vscrub"><span id="vcur">0:00</span><input type="range" id="vseek" min="0" max="1000" step="1" value="0" aria-label="Position"><span id="vdur">0:00</span></div>
       <div class="vbar"><button id="vpp" aria-label="Pause">⏸</button><button id="v2x" aria-label="Speed 1×, tap for 2×">1×</button><button id="vbig" aria-label="Full view">⛶</button></div></div>
-    <div class="ctlrow"><button class="tog" id="vsound">🔇 Sound off</button><button class="tog" id="vfull">⛶ Full screen</button><button class="tog" id="vshare">⤴ Share</button><span class="note" style="margin:0;padding:6px 10px">Tap to pause · hold for 2× · pinch or double-tap the middle to zoom · double-tap a side to skip 10 s · swipe down to close</span></div>
+    <div class="ctlrow"><button class="tog" id="vsound">🔇 Sound off</button><button class="tog" id="vfull">⛶ Full screen</button><button class="tog" id="vshare">⤴ Share</button><span class="note" style="margin:0;padding:6px 10px">Hold for 2× (tap for normal speed) · tap to pause · pinch or double-tap the middle to zoom · double-tap a side to skip 10 s · swipe down to close</span></div>
     <div id="vmsg" class="note" style="margin-top:8px">Loading the recording…</div>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="big-btn dark" id="vcam" style="margin:0"></button><button class="big-btn dark" id="vclose" style="margin:0">Close</button></div></div>`;
   document.body.appendChild(bg);
@@ -1818,7 +1821,10 @@ function openClip(e, set, start) {
   seek.addEventListener('input', () => { seeking = true; const d = v.duration; if (isFinite(d)) { v.currentTime = seek.value / 1000 * d; posEl.textContent = mmss(v.currentTime); } });
   seek.addEventListener('change', () => { seeking = false; paintPos(); });
   pp.onclick = ev => { ev.stopPropagation(); v.paused ? v.play().catch(() => {}) : v.pause(); };
-  x2.onclick = ev => { ev.stopPropagation(); v.dataset.rate = v.dataset.rate === '2' ? '1' : '2'; v.defaultPlaybackRate = v.playbackRate = +v.dataset.rate; if (v.paused) v.play().catch(() => {}); paintBar(); };
+  // Acts on the finger lifting: on iPhone the click after a press on the video could be lost.
+  let x2At = 0; const flip = ev => { ev.stopPropagation(); ev.preventDefault(); if (Date.now() - x2At < 400) return; x2At = Date.now();
+    v.dataset.rate = v.dataset.rate === '2' ? '1' : '2'; v.defaultPlaybackRate = v.playbackRate = +v.dataset.rate; if (v.paused) v.play().catch(() => {}); paintBar(); };
+  x2.addEventListener('pointerup', flip); x2.onclick = flip;
   big.onclick = ev => { ev.stopPropagation(); fullScreen(v); setTimeout(paintBar, 50); setTimeout(paintBar, 800); };
   ['play', 'pause', 'ratechange'].forEach(x => v.addEventListener(x, paintBar));
   new MutationObserver(paintBar).observe(vw, { attributes:true, attributeFilter:['class'] });

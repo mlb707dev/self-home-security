@@ -107,7 +107,7 @@ battery camera woken on demand sends its first picture about 3 seconds later (th
 linked recordings show the same gap); only a camera that streams all the time can do better.
 Each recording's start time is its first real frame, and the dashboard log has a `recorded ...
 video from +N.Ns` line per recording showing how long that camera took.
-Holding the picture plays at 2× while held (the speed button shows 2× meanwhile), a double tap on the left or right side skips 10 seconds
+Holding the picture switches to 2× and it stays at 2× after you let go (the speed button shows 2×); at 2×, a single tap on the picture goes back to normal speed, a double tap on the left or right side skips 10 seconds
 back or forward, and a double tap in the middle zooms in there (again to zoom back out).
 An update installed while you watch waits until you close the recording.
 
