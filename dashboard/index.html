@@ -197,6 +197,10 @@
   .arow .open { display:block; margin-top:4px; color:#8fb4ff; font-weight:600; }
   .atag.alert { background:#3b2a07; color:#ffd58a; } .atag.text { background:#4a1717; color:#ffb4b4; } .atag.news { background:#0f2f4a; color:#9fd2ff; } .atag.feed { background:#173a26; color:#9ff0c0; }
   .applinks { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 10px; }
+  .inalert { position:fixed; left:10px; right:10px; top:calc(8px + env(safe-area-inset-top)); z-index:150; display:flex; align-items:center; gap:10px; background:var(--card); border:1px solid var(--blue); border-radius:14px; padding:10px 12px; box-shadow:0 10px 30px rgba(0,0,0,.55); transform:translateY(calc(-100% - 20px - env(safe-area-inset-top))); transition:transform .22s ease; cursor:pointer; max-width:520px; margin:0 auto; }
+  .inalert.show { transform:none; }
+  .inalert .ia-t { font-weight:800; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .inalert .ia-b { font-size:13px; color:var(--mid); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .inalert .ia-txt { flex:1; min-width:0; } .inalert .ia-go { background:var(--blue); color:#fff; border:0; border-radius:10px; font-weight:800; padding:8px 12px; flex-shrink:0; } .inalert .ia-x { background:none; border:0; color:var(--mid); font-size:20px; padding:4px 6px; flex-shrink:0; }
   .ptr { position:fixed; left:50%; top:calc(8px + env(safe-area-inset-top)); z-index:70; transform:translate(-50%, -60px); background:var(--card); border:1px solid var(--line); color:var(--text); border-radius:999px; padding:7px 14px; font-size:13px; font-weight:600; box-shadow:0 6px 20px rgba(0,0,0,.4); pointer-events:none; transition:transform .15s; white-space:nowrap; }
   .ptr.busy { transform:translate(-50%, 0); }
   .savebar { position:sticky; bottom:0; padding:10px 0 calc(10px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, var(--bg) 30%); }
@@ -2183,6 +2187,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
   // A tapped notification while the app is open: open what it was about.
   navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data && e.data.pushed) { if (!document.hidden) inAppAlert(e.data.pushed); return; }
     const u = e.data && e.data.open; if (!u) return;
     if ('caches' in window) caches.open('hc-open').then(c => c.delete('/pending-open')).catch(() => {});
     tapDiag('msg', { url: u }); openFromAlert(u);
@@ -2191,6 +2196,20 @@ if ('serviceWorker' in navigator) {
 // A tapped notification opens what it was about, once, however it arrives (the worker's message or
 // the note it leaves, read when the app comes to the front or starts).
 let alertOpenedAt = 0, lastAlertUrl = '';
+// An alert that arrives while the app is on screen: iPhone ignores a tap on its own banner then,
+// so show one here that opens the event. Slides away after 20 s or on ×; a newer alert replaces it.
+let inAlertTimer = 0;
+function inAppAlert(p) {
+  if (!p || !p.url) return;
+  let el = document.getElementById('inalert');
+  if (!el) { el = document.createElement('div'); el.id = 'inalert'; el.className = 'inalert'; el.setAttribute('role', 'alert'); document.body.appendChild(el); }
+  el.innerHTML = `<div class="ia-txt"><div class="ia-t">${esc(p.title || 'Alert')}</div>${p.body ? `<div class="ia-b">${esc(p.body)}</div>` : ''}</div><button class="ia-go">View</button><button class="ia-x" aria-label="Dismiss">×</button>`;
+  const hide = () => { clearTimeout(inAlertTimer); el.classList.remove('show'); };
+  el.onclick = ev => { hide(); if (ev.target.closest('.ia-x')) return; tapDiag('banner', { url: p.url }); openFromAlert(p.url); };
+  requestAnimationFrame(() => el.classList.add('show'));
+  clearTimeout(inAlertTimer); inAlertTimer = setTimeout(hide, 20e3);
+  try { navigator.vibrate && navigator.vibrate(80); } catch {}
+}
 function tapDiag(ev, x) { try { fetch('/api/tapdiag', { method:'POST', keepalive:true, headers:{ 'content-type':'application/json' }, body: JSON.stringify({ ev, hash: location.hash, standalone: isStandalone(), visible: !document.hidden, view: S.view, route: route(), ...(x || {}) }) }).catch(() => {}); } catch {} }
 function openFromAlert(u) {
   if (!/^https?:/.test(u)) u = location.origin + (u.startsWith('/') ? '' : '/') + u;
@@ -2212,7 +2231,8 @@ async function takePendingAlert(why) {
   else fetch('/api/tapped', { cache:'no-store' }).catch(() => {});   // clear the copy there too
   // Neither arrived (on iPhone the worker's tap handling doesn't always run): if an alert reached the
   // phones while the app was away, opening the app now is almost always that alert's tap, so open it.
-  if (!got && (why === 'visible' || why === 'late' || why === 'start')) try {
+  // Never when a tap already opened something in the last 20 s: the real tap wins over a guess.
+  if (!got && (why === 'visible' || why === 'late' || why === 'start') && Date.now() - alertOpenedAt > 20e3) try {
     const away = +localStorage.getItem('hcAway') || 0;
     { const a = (await loadAlerts()).find(x => !x.held && x.kind !== 'test' && (away ? x.at > away && Date.now() - x.at < 15 * 60e3 : Date.now() - x.at < 3 * 60e3));   // no record of leaving yet: only a fresh alert
       if (a) { got = '/#/alert/' + a.id; how = 'newest'; } }

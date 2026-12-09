@@ -56,7 +56,11 @@ Linked cameras (Camera settings → also record) each get their own card in Rece
 
 This works whether the app was closed or already open in the background. If the phone doesn't pass on
 which notification was tapped (iPhone sometimes drops it), opening the app within 15 minutes of an
-alert opens the newest alert that arrived while the app was away.
+alert opens the newest alert that arrived while the app was away. A real tap always wins over that guess.
+
+If an alert arrives while the app is already on screen, the app shows its own alert bar at the top
+(iPhone ignores a tap on the system banner in that case). Tap **View** to open the event, or × to
+dismiss; it slides away by itself after 20 seconds.
 
 ## Outside check: when the whole home computer goes offline
 

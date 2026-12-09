@@ -6,10 +6,13 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Home Security', {
+  // Also tell an open app: on iPhone, tapping the banner while the app is on screen does nothing,
+  // so the page shows its own alert bar that opens the event.
+  const tellOpen = self.clients.matchAll({ type: 'window' }).then(list => { for (const c of list) c.postMessage({ pushed: { title: d.title || 'Home Security', body: d.body || '', url: d.url || '/', at: Date.now() } }); }).catch(() => {});
+  e.waitUntil(Promise.all([self.registration.showNotification(d.title || 'Home Security', {
     body: d.body || '', tag: d.tag || undefined, renotify: !!d.tag,
     icon: '/icon-192.png', badge: '/icon-192.png', data: { url: d.url || '/' },
-  }));
+  }), tellOpen]));
 });
 
 self.addEventListener('notificationclick', e => {
