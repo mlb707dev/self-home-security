@@ -63,13 +63,31 @@ async function notify(title, body, urgent, camera, info) {
     return true;
   } catch (e) { log('notify failed ' + e.message); return false; }
 }
+// Every problem is kept in ~/homecam/outages.json (a year), whether or not a phone was told (routine
+// ones wait for the daytime): when it was noticed, when it cleared, what it was. The app's System
+// health screen shows it, and the back-to-normal alert says how long it lasted.
+const OUTAGES = path.join(DIR, 'outages.json');
+function outage(key, on, title, body) {
+  let L = []; try { L = JSON.parse(fs.readFileSync(OUTAGES, 'utf8')); } catch {}
+  const open = L.find(o => o.key === key && !o.end);
+  if (on === !!open) return open || null;
+  if (on) L.unshift({ key, title, detail: String(body || '').slice(0, 160), start: Date.now(), end: null });
+  else open.end = Date.now();
+  L = L.filter(o => !o.end || Date.now() - o.end < 365 * 864e5).slice(0, 3000);
+  try { fs.writeFileSync(OUTAGES + '.tmp', JSON.stringify(L), { mode: 0o600 }); fs.renameSync(OUTAGES + '.tmp', OUTAGES); } catch {}
+  return open || null;
+}
+const lasted = ms => { const m = Math.round(ms / 60e3); return m < 1 ? 'under a minute' : m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h ' + (m % 60 ? m % 60 + ' min' : '') : Math.round(m / 144) / 10 + ' days'; };
+const at = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 // A problem is reported once when it starts and once when it clears.
 // info / okInfo: details for the card the alert opens (since when, why, battery, last recording).
 async function problem(key, on, title, body, urgent, okTitle, okBody, info, okInfo) {
   const camera = key.includes('|') ? key.split('|')[1] : null;
-  const was = st.open[key];
+  const was = st.open[key], rec = outage(key, on, title, body);
   if (on && !was) { if (await notify(title, body, urgent, camera, info)) st.open[key] = Date.now(); }
-  else if (!on && was) { delete st.open[key]; await notify(okTitle || '✅ Back to normal', okBody || title.replace(/^\S+\s/, '') + ' is resolved.', urgent, camera, typeof okInfo === 'function' ? okInfo(was) : okInfo); }
+  else if (!on && was) { delete st.open[key];
+    const since = rec ? rec.start : was, how = ` Down ${lasted(Date.now() - since)} (${at(since)} to ${at(Date.now())}).`;
+    await notify(okTitle || '✅ Back to normal', (okBody || title.replace(/^\S+\s/, '') + ' is resolved.') + how, urgent, camera, typeof okInfo === 'function' ? okInfo(was) : okInfo); }
 }
 
 (async () => {

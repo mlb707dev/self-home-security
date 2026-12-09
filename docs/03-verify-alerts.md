@@ -88,6 +88,14 @@ same path, so a snoozed phone shows it there without a sound. A snoozed item sho
 Neighborhood alerts have a level per phone under ☰ → Notifications → Local safety: **Key**
 (crime, danger and urgent alerts only), **All** (every new post) or **None**.
 
+## System health history
+
+Every problem the home computer notices (a camera down or low, the recording drive unplugged,
+backup stuck, power out, the app or camera hub not answering) is kept for a year, from when it
+was noticed to when it cleared. The "Back to normal" alert says how long it lasted. Menu →
+Settings → **🩺 System health** shows anything wrong right now, then the past 7 days, 30 days or
+year: each problem with its times and length, and a total per kind.
+
 ## Watching a recording
 
 Tap the picture to pause or play. The buttons on the picture are ⏸/▶, the speed button (it shows

@@ -667,6 +667,12 @@ http.createServer(async (req, res) => {
     });
   }
   if (url.pathname === '/api/labeler') return json(res, 200, labeler ? { ...labeler.status(), archive: archive.status(), recorder: recorder.status() } : { off: true, archive: archive.status() });
+  // System health history (admins): every problem the watchdog noticed and when it cleared.
+  if (url.pathname === '/api/outages') {
+    if (!admin) return json(res, 403, { error: 'admins only' });
+    let L = []; try { L = JSON.parse(fs.readFileSync(path.join(HOME, 'homecam', 'outages.json'), 'utf8')); } catch {}
+    return json(res, 200, { now: Date.now(), outages: L.map(o => ({ title: o.title, detail: o.detail, start: o.start, end: o.end, key: String(o.key || '').split('|')[0] })) });
+  }
   // Shared recordings (admins only): a link anyone can open for one recording, served from the
   // private cloud bucket by a signed address that expires (1-7 days). This computer stays closed.
   if (url.pathname === '/api/shares' && req.method === 'GET') {

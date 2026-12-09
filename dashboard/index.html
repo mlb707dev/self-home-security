@@ -736,7 +736,7 @@ function fsButton(v) {
 
 function render() {
   paintSirenSlot();
-  try { if (S.view === 'people' && isAdmin()) return renderPeople(); if (S.view === 'around') return renderAround(); if (S.view === 'notify') return renderNotify(); if (S.view === 'alerts') return renderAlerts(); if (S.view === 'backups' && isAdmin()) return renderBackups(); if (S.view === 'perf' && isAdmin()) return renderPerf(); if (S.view === 'howto' && isAdmin()) return renderHowto(); if (S.view === 'camsets' && isAdmin()) return renderCamSets(); if (S.view === 'camset' && isAdmin()) return renderCamSet(); if (editing()) return renderCustomize(); const r = route(); r ? renderCam(r) : renderHome(); }
+  try { if (S.view === 'people' && isAdmin()) return renderPeople(); if (S.view === 'around') return renderAround(); if (S.view === 'notify') return renderNotify(); if (S.view === 'alerts') return renderAlerts(); if (S.view === 'backups' && isAdmin()) return renderBackups(); if (S.view === 'perf' && isAdmin()) return renderPerf(); if (S.view === 'howto' && isAdmin()) return renderHowto(); if (S.view === 'health' && isAdmin()) return renderHealth(); if (S.view === 'camsets' && isAdmin()) return renderCamSets(); if (S.view === 'camset' && isAdmin()) return renderCamSet(); if (editing()) return renderCustomize(); const r = route(); r ? renderCam(r) : renderHome(); }
   catch (e) {
     reportError('render: ' + (e.stack || e.message) + ' hash=' + location.hash);
     $('app').innerHTML = `<a class="back" id="back">‹ Back</a><div class="warn">Something went wrong showing this screen. It has been reported. (${esc(e.message)})</div>`;
@@ -759,6 +759,7 @@ function openMenu(dragging) {
     ${admin ? `<div class="msec">Settings</div>
     ${item('area', '🗺️', 'Neighborhood area', 'Draw the map area for neighborhood alerts')}
     ${item('camsets', '🎛️', 'Camera settings', 'Zones, sensitivity, what shows up')}
+    ${item('health', '🩺', 'System health', 'Outages and when they cleared, kept a year')}
     ${item('howto', '📖', 'Camera how-to', 'Wi-Fi, battery, signal and other camera-app tasks')}
     ${item('perf', '📈', 'Speed and coverage', 'Motion caught vs the camera app, alert and live times')}
     ${item('backups', '💾', 'Recordings and backups', 'Recorder, archive drive, cloud')}
@@ -797,6 +798,7 @@ function openMenu(dragging) {
     else if (w === 'alerts') openAlerts();
     else if (w === 'backups') openBackups();
     else if (w === 'perf') openPerf();
+    else if (w === 'health') openHealth();
     else if (w === 'howto') { stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'howto'; window.scrollTo(0, 0); render(); }
     else if (w === 'home') { S.edit = false; S.view = null; if (location.hash) go(null); else render(); }
     else if (w === 'camsets') { S.edit = false; S.view = 'camsets'; window.scrollTo(0, 0); loadCamSettings().then(render); }
@@ -1338,6 +1340,33 @@ const HOWTO = [
   ['⬆️', 'Updates', [
     'Camera updates install by themselves. Camera app → the camera → Device Health shows the version.'] ],
 ];
+// System health: every outage the watchdog noticed (camera offline, drive unplugged, backup stuck,
+// power, the app or camera hub not answering), with how long it lasted. Kept a year.
+async function openHealth() {
+  stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'health'; S.health = null; window.scrollTo(0, 0); render();
+  try { S.health = await (await fetch('/api/outages', { cache:'no-store' })).json(); } catch { S.health = { error:true }; }
+  if (S.view === 'health') render();
+}
+function renderHealth() {
+  const H = S.health, now = (H && H.now) || Date.now(), days = S.healthDays || 30;
+  const lasted = ms => { const m = Math.round(ms / 60e3); return m < 1 ? 'under 1 min' : m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '') : (Math.round(m / 144) / 10) + ' days'; };
+  const L = H && H.outages ? H.outages : [], open = L.filter(o => !o.end), past = L.filter(o => o.end && o.end > now - days * 864e5);
+  const down = past.reduce((a, o) => a + (o.end - o.start), 0), kinds = {};
+  past.forEach(o => { const k = o.title.replace(/^\S+\s/, ''); kinds[k] = kinds[k] || { n:0, ms:0 }; kinds[k].n++; kinds[k].ms += o.end - o.start; });
+  let last = '';
+  const rows = past.map(o => { const d = dayLabel(o.start), head = d !== last ? `<div class="day">${d}</div>` : ''; last = d;
+    return head + `<div class="setrow"><span>${esc(o.title)}<small>${fmtTime(o.start)} to ${fmtTime(o.end)}${o.detail ? ' · ' + esc(o.detail) : ''}</small></span><b style="white-space:nowrap">${lasted(o.end - o.start)}</b></div>`; }).join('');
+  $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec"><span>System health</span><span class="seg">${[7, 30, 365].map(d => `<button data-hd="${d}" class="${days === d ? 'on' : ''}">${d === 365 ? 'Year' : d + ' days'}</button>`).join('')}</span></h2>
+    ${!H ? '<div class="empty">Loading…</div>' : H.error ? '<div class="empty">Could not load.</div>' : `
+    <div class="msec" style="margin:4px 0 6px">Right now</div>
+    ${open.length ? open.map(o => `<div class="setrow" style="border-color:#7a3b3b"><span>${esc(o.title)}<small>Since ${dayLabel(o.start)} ${fmtTime(o.start)}${o.detail ? ' · ' + esc(o.detail) : ''}</small></span><b style="white-space:nowrap;color:#ffb4b4">${lasted(now - o.start)}</b></div>`).join('') : '<div class="setrow"><span>✅ Everything is working</span></div>'}
+    <div class="msec" style="margin:14px 0 6px">Past ${days === 365 ? 'year' : days + ' days'}</div>
+    <div class="note" style="margin:0 0 8px">${past.length ? `${past.length} problem${past.length > 1 ? 's' : ''}, ${lasted(down)} in all. ${Object.entries(kinds).sort((a, b) => b[1].ms - a[1].ms).map(([k, v]) => `${esc(k)}: ${v.n}× (${lasted(v.ms)})`).join(' · ')}` : 'No problems in this time.'}</div>
+    ${rows}
+    <div class="note">Times are from when the home computer noticed a problem (it checks every minute) to when it cleared. Alerts about each one stay in Alert history for 30 days; this list keeps a year.</div>`}`;
+  $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
+  document.querySelectorAll('[data-hd]').forEach(b => b.onclick = () => { S.healthDays = +b.dataset.hd; render(); });
+}
 function renderHowto() {
   $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec"><span>Camera how-to</span></h2>
     <div class="note">Live view, recordings, alerts, zones, snooze, the siren and talking happen right here. A few things only the camera app can do, because they change the camera itself: these are the steps (menu names are the Ring ones; Arlo, Eufy and similar apps have the same options under similar names).</div>
