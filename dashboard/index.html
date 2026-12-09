@@ -19,6 +19,8 @@
   h1 { font-size:20px; font-weight:800; letter-spacing:-.2px; color:#fff; margin:0; display:flex; align-items:center; gap:10px; min-width:0; }
   h1 img { width:36px; height:36px; border-radius:9px; flex-shrink:0; box-shadow:0 2px 8px rgba(0,0,0,.45); }   /* never squeezed by a long name */
   h1 .htitle { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  /* Home-screen app: iPhone shades a band under the status bar; start the header below it so the logo and name stay crisp. */
+  @media (display-mode: standalone) { header { padding-top:26px; } }
   .status { font-size:12px; color:var(--mid); display:flex; align-items:center; gap:6px; }
   .dot { width:8px; height:8px; border-radius:50%; background:var(--green); display:inline-block; flex:none; }
   .dot.off { background:var(--red); }
