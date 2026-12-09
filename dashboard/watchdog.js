@@ -93,6 +93,19 @@ async function problem(key, on, title, body, urgent, okTitle, okBody, info, okIn
 }
 
 (async () => {
+  // The home computer itself was off (power cut, shut down, crashed): nothing here ran to notice, so
+  // the gap since the last watchdog run is recorded as an outage now, and the phones are told.
+  {
+    const now = Date.now(), last = st.lastRun || 0;
+    if (last && now - last > 5 * 60e3) {
+      let L = []; try { L = JSON.parse(fs.readFileSync(OUTAGES, 'utf8')); } catch {}
+      L.unshift({ key: 'offline', title: '🖥️ Home computer was off', detail: 'Nothing was watched or recorded here during this time (power cut, shut down or restart).', start: last, end: now });
+      try { fs.writeFileSync(OUTAGES + '.tmp', JSON.stringify(L.slice(0, 3000)), { mode: 0o600 }); fs.renameSync(OUTAGES + '.tmp', OUTAGES); } catch {}
+      log(`home computer was off for ${lasted(now - last)}`);
+      st.offNotice = { since: last, until: now };   // told once the app answers (below)
+    }
+    st.lastRun = now;
+  }
   // 1. the dashboard
   // every 5 minutes the check also asks wired cameras for a picture (see /health/detail)
   const probe = Date.now() - (st.probeAt || 0) > 5 * 60e3;
@@ -101,6 +114,11 @@ async function problem(key, on, title, body, urgent, okTitle, okBody, info, okIn
   st.fails.dash = dash && dash.status === 200 ? 0 : (st.fails.dash || 0) + 1;
   if (st.fails.dash === 3 || (st.fails.dash > 3 && st.fails.dash % 10 === 3)) kick('app.homecam.dashboard');   // again every 10 min while it stays down
   await problem('dash', st.fails.dash >= 3, '🛠️ Home security app is not responding', 'It was restarted automatically. Cameras keep recording through the camera hub.', true);
+
+  if (st.offNotice && st.fails.dash === 0) {
+    const o = st.offNotice; delete st.offNotice;
+    await notify('🖥️ Home computer is back on', `It was off ${lasted(o.until - o.since)} (${at(o.since)} to ${at(o.until)}). Nothing was recorded here meanwhile.`, true);
+  }
 
   // Home power. On a laptop a power cut shows up as running on its battery. Phones only hear about
   // it if the modem and router still have power (a battery backup for them), so that is worth having.

@@ -17,7 +17,7 @@ const read = f => { try { return JSON.parse(fs.readFileSync(path.join(DIR, f), '
 const dur = ms => { const m = Math.round(ms / 60e3); return m < 1 ? 'under a minute' : m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '') : Math.round(m / 144) / 10 + ' days'; };
 const day = t => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const kindOf = k => k === 'dash' ? 'App' : k === 'hub' ? 'Camera hub' : k === 'cloud' ? 'Offsite backup' : k === 'drive' ? 'Recording drive'
-  : k === 'power' || k === 'powerlow' ? 'Home power' : k === 'net' ? 'Internet at home' : k === 'quiet' ? 'Camera link' : k === 'disk' ? 'Computer disk' : k === 'powerlow' ? 'Home power'
+  : k === 'power' || k === 'powerlow' ? 'Home power' : k === 'net' ? 'Internet at home' : k === 'offline' ? 'Home computer off' : k === 'quiet' ? 'Camera link' : k === 'disk' ? 'Computer disk' : k === 'powerlow' ? 'Home power'
   : k.startsWith('off|') ? 'Camera down: ' + k.slice(4) : k.startsWith('batt|') ? 'Low battery: ' + k.slice(5) : k.startsWith('miss|') ? 'Missed recordings: ' + k.slice(5) : k;
 
 function health() {
@@ -37,12 +37,12 @@ async function build(from, to, label) {
     const ms = Math.min(o.end || Date.now(), to) - Math.max(o.start, from), k = kindOf(o.key);
     const g = by.get(k) || { n: 0, ms: 0 }; g.n++; g.ms += ms; by.set(k, g);
   }
-  const core = ['dash', 'hub', 'power', 'quiet', 'net'];
+  const core = ['dash', 'hub', 'power', 'quiet', 'net', 'offline'];
   const coreMs = L.filter(o => core.includes(o.key)).reduce((s, o) => s + Math.min(o.end || Date.now(), to) - Math.max(o.start, from), 0);
   const up = Math.max(0, 100 - coreMs / span * 100);
   const h = await health();
   const lines = [`Home security health recap: ${label}`, '',
-    `System up: ${up.toFixed(up >= 99.95 ? 2 : 1)}% (app, camera hub, power, internet and camera link).`,
+    `System up: ${up.toFixed(up >= 99.95 ? 2 : 1)}% (home computer, app, camera hub, power, internet and camera link).`,
     L.length ? `${L.length} problem${L.length === 1 ? '' : 's'} noticed, ${L.filter(o => !o.end).length} still open.` : 'No problems noticed. ✅', ''];
   if (by.size) {
     lines.push('By kind:');

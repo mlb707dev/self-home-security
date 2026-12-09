@@ -110,6 +110,7 @@ The watchdog runs every minute on its own (separate from the app) and repairs wh
 - Every camera offline for 10 minutes while the hub answers: the hub is restarted (at most once an hour).
 - No camera event for 12 hours: the hub is restarted (at most every 6 hours), and you are told.
 - Internet at home dropping (for example a satellite link): kept in System health from when it went down, and when it is back your phone gets "🌐 Internet is back" with how long it was down (phones can't be reached while it is down; for that, use the Outside check above).
+- The home computer itself off (power cut, shut down, crash): when it starts again the watchdog records the whole gap as an outage and your phone gets "🖥️ Home computer is back on" with how long it was off. So the monthly recap is complete without the outside service's own report.
 - A backup upload that fails is retried on its own; the recording drive and disk are trimmed automatically.
 
 ### Monthly recap by email
