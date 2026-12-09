@@ -290,10 +290,13 @@ function tagsOf(evs) {
 // Events on different cameras within 90 seconds of each other are one incident.
 function incidents(evs) {
   const out = [];
+  // One card per camera: the same camera's events within 90 s merge (a doorbell press and its
+  // motion); other cameras, linked ones included, get their own card at the same time.
   for (const e of evs) {
-    const g = out[out.length - 1];
-    if (g && g.first - e.start < 90e3 && !g.evs.some(x => x.camera === e.camera && Math.abs(x.start - e.start) < 30e3 && x.type === e.type)) { g.evs.push(e); g.first = e.start; }
-    else out.push({ evs:[e], first:e.start });
+    let g = null;
+    for (let i = out.length - 1; i >= 0 && out[i].first - e.start < 90e3; i--)
+      if (out[i].evs[0].camera === e.camera && !out[i].evs.some(x => Math.abs(x.start - e.start) < 30e3 && x.type === e.type)) { g = out[i]; break; }
+    if (g) { g.evs.push(e); g.first = e.start; } else out.push({ evs:[e], first:e.start });
   }
   for (const g of out) {
     const rank = e => (e.type === 'doorbell' ? 0 : e.labels && e.labels.person ? 1 : e.type === 'linked' ? 3 : 2);
@@ -332,16 +335,17 @@ function eventRows(evs, showCam) {
       : `<div class="ico ${ring ? 'ring' : ''}">${ring ? '🔔' : e.type === 'linked' ? '🔗' : '🏃'}</div>`;
     const dur = e.end && e.end > e.start ? Math.round((e.end - e.start) / 1000) + 's' : ring ? '' : 'ongoing';
     const title = showCam ? esc(e.camera) : KIND[e.type] || 'Motion';
-    const sub = [showCam ? (KIND[e.type] || 'Motion') : '', dur].filter(Boolean).join(' · ');
+    const sub = [showCam && e.type !== 'linked' ? (KIND[e.type] || 'Motion') : '', dur].filter(Boolean).join(' · ');
     const clipEv = e.clip ? e : own.find(x => x.clip) || g.evs.find(x => x.clip);
     const partners = clipEv ? partnersOf(clipEv) : [];
     if (clipEv) S.rowSets[clipEv.clip] = [clipEv, ...partners];
-    const withCams = [...new Set([...g.others, ...partners.map(x => x.camera)])].filter(c => c !== e.camera);
+    const origin = e.type === 'linked' ? (partners.find(x => x.type !== 'linked') || null) : null;
+    const withCams = [];   // linked cameras have their own cards now; the player still plays them in turn
     const with_ = withCams.length ? `<div class="m">🔗 also recorded: ${withCams.map(c => {
       const px = partners.find(x => x.camera === c);
       return `<button class="camchip" data-cam="${esc(c)}" ${px && clipEv ? `data-set="${clipEv.clip}" data-clip="${px.clip}"` : ''}>${esc(c)} ${tagsOf(px ? [px] : g.evs.filter(x => x.camera === c))}</button>`; }).join('')}</div>` : '';
     html += `<div class="ev" data-cam="${esc(e.camera)}" ${clipEv ? `data-clip="${clipEv.clip}"` : ''}>${pic}
-      <div style="min-width:0"><div class="t">${title} <span class="tags">${tagsOf(own)}</span></div><div class="m">${sub}${clipEv ? '<span class="play">▶ Play</span>' : ''}</div>${with_}</div>
+      <div style="min-width:0"><div class="t">${title} <span class="tags">${tagsOf(own)}</span></div><div class="m">${sub}${clipEv ? '<span class="play">▶ Play</span>' : ''}</div>${e.type === 'linked' ? `<div class="m">🔗 Recording because of ${origin ? esc(KIND[origin.type] || 'motion').toLowerCase() + ' at <b>' + esc(origin.camera) + '</b>' : 'a linked camera'}</div>` : ''}${with_}</div>
       <div class="time">${fmtTime(e.start)}</div></div>`;
   }
   return html || '<div class="empty">No events match.</div>';
@@ -418,6 +422,13 @@ function parseQuery(raw) {
 }
 
 function filtered(cam) {
+  const out = filteredOnly(cam);
+  if (cam || (S.type === 'all' && !S.q.trim())) return out;
+  const have = new Set(out.map(e => e.clip || e)), add = [];
+  for (const e of out) for (const p of partnersOf(e)) if (!have.has(p.clip)) { have.add(p.clip); add.push(p); }
+  return add.length ? [...out, ...add].sort((a, b) => b.start - a.start) : out;
+}
+function filteredOnly(cam) {
   const q = S.q.trim().toLowerCase();
   const P = q ? parseQuery(q) : null;
   S.parsed = P;

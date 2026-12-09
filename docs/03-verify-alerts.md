@@ -52,6 +52,8 @@ off in the maker's app. The app also sends a "missed recordings" alert when that
 - **Neighborhood**: that post at the top of Around you.
 - **Power out / back / home computer battery low**: the system status card.
 
+Linked cameras (Camera settings → also record) each get their own card in Recent activity at the same time; the linked one says which camera's motion started it. Searches and filters show a match's linked recordings with it.
+
 This works whether the app was closed or already open in the background. If the phone doesn't pass on
 which notification was tapped (iPhone sometimes drops it), opening the app within 15 minutes of an
 alert opens the newest alert that arrived while the app was away.
