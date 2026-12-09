@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Watchdog: runs every minute (launchd), separate from the dashboard, so it keeps working when
 // the dashboard itself is down. It repairs what it can and tells the owner's phones what it can't.
-//  - dashboard not answering three checks in a row -> restarted
-//  - camera hub (Scrypted) not answering three checks in a row -> restarted
+//  - dashboard not answering three checks in a row -> restarted (again every 10 min while down)
+//  - camera hub (Scrypted) not answering three checks in a row -> restarted (again every 10 min)
+//  - every camera offline for 10 min, or no camera event for 12 h -> the camera hub is restarted
+//  - on the 1st of each month: a health recap by email (recap.js)
 //  - a camera offline, a battery running low, the archive drive unplugged, the offsite backup
 //    failing, no events from any camera for half a day, the disk nearly full -> a notification,
 //    and another when it is back to normal
@@ -97,7 +99,7 @@ async function problem(key, on, title, body, urgent, okTitle, okBody, info, okIn
   const dash = await get(`http://127.0.0.1:${PORT}/health/detail${probe ? '?probe=1' : ''}`);
   if (probe && dash) st.probeAt = Date.now();
   st.fails.dash = dash && dash.status === 200 ? 0 : (st.fails.dash || 0) + 1;
-  if (st.fails.dash === 3) kick('app.homecam.dashboard');
+  if (st.fails.dash === 3 || (st.fails.dash > 3 && st.fails.dash % 10 === 3)) kick('app.homecam.dashboard');   // again every 10 min while it stays down
   await problem('dash', st.fails.dash >= 3, '🛠️ Home security app is not responding', 'It was restarted automatically. Cameras keep recording through the camera hub.', true);
 
   // Home power. On a laptop a power cut shows up as running on its battery. Phones only hear about
@@ -117,7 +119,7 @@ async function problem(key, on, title, body, urgent, okTitle, okBody, info, okIn
   // 2. the camera hub
   const hub = await get('https://127.0.0.1:10443/', true);
   st.fails.hub = hub ? 0 : (st.fails.hub || 0) + 1;
-  if (st.fails.hub === 3) kick('app.scrypted.server');
+  if (st.fails.hub === 3 || (st.fails.hub > 3 && st.fails.hub % 10 === 3)) kick('app.scrypted.server');   // again every 10 min while it stays down
   await problem('hub', st.fails.hub >= 3, '🛠️ Camera hub is not responding', 'It was restarted automatically. Alerts and recordings pause until it is back.', true);
 
   // 3. everything the dashboard can see
@@ -165,9 +167,24 @@ async function problem(key, on, title, body, urgent, okTitle, okBody, info, okIn
       st.cloudErr = h.cloud.lastError ? st.cloudErr || now : 0;
       await problem('cloud', stuck, '☁️ Offsite backup is failing', String(h.cloud.lastError || '').slice(0, 140), false);
     }
+    // Self-repair of the camera link: the hub answers but every camera reads offline for 10 minutes
+    // (at most once an hour), or no camera event for 12 hours (at most every 6 hours): restart the hub.
+    const cams = h.cameras || [], allOff = cams.length > 0 && cams.every(d => d.online === false);
+    st.allOffSince = allOff ? st.allOffSince || now : 0;
+    if (allOff && now - st.allOffSince > 10 * 60e3 && now - (st.hubFixAt || 0) > 60 * 60e3) { st.hubFixAt = now; log('every camera offline 10 min: restarting the camera hub'); kick('app.scrypted.server'); }
+    if (h.lastEvent && now - h.lastEvent > 12 * 36e5 && now - (st.quietFixAt || 0) > 6 * 36e5) { st.quietFixAt = now; log('no camera events for 12 h: restarting the camera hub'); kick('app.scrypted.server'); }
     await problem('quiet', h.lastEvent && now - h.lastEvent > 12 * 36e5, '🛠️ No camera events for 12 hours', 'The link to the cameras may be down. Open the app to check the cameras are live.', true);
     await problem('disk', h.diskFreeGB != null && h.diskFreeGB < 5, `💽 Computer disk nearly full (${h.diskFreeGB} GB free)`, 'Old clips are trimmed automatically; if this persists, check the archive drive.', true);
   }
+
+  // 5. monthly health recap by email (recap.js), once, on the 1st after 9 am
+  try {
+    const d = new Date(), recap = require('./recap.js'), m = recap.lastMonth(d);
+    if (d.getDate() === 1 && d.getHours() >= 9 && st.recapFor !== m.key && (!st.recapTry || Date.now() - st.recapTry > 60 * 60e3)) {
+      st.recapTry = Date.now();
+      await recap.send(m.from, m.to, m.label); st.recapFor = m.key; log(`monthly recap sent for ${m.label}`);
+    }
+  } catch (e) { log('recap not sent: ' + e.message); }
 
   // 4. outside heartbeat: while the app answers
   if (conf.heartbeatUrl && /^https:\/\//.test(conf.heartbeatUrl) && h) {

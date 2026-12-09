@@ -100,6 +100,28 @@ was noticed to when it cleared. The "Back to normal" alert says how long it last
 Settings → **🩺 System health** shows anything wrong right now, then the past 7 days, 30 days or
 year: each problem with its times and length, and a total per kind.
 
+### What fixes itself
+
+The watchdog runs every minute on its own (separate from the app) and repairs what it can:
+
+- The app or the camera hub not answering for 3 minutes: restarted, and again every 10 minutes while it stays down.
+- Every camera offline for 10 minutes while the hub answers: the hub is restarted (at most once an hour).
+- No camera event for 12 hours: the hub is restarted (at most every 6 hours), and you are told.
+- A backup upload that fails is retried on its own; the recording drive and disk are trimmed automatically.
+
+### Monthly recap by email
+
+On the 1st of each month after 9 am the home computer emails a recap of the month: uptime, every
+problem by kind, the longest ones, and how each camera, battery, the drive and the backup look right
+now. It is sent through the neighborhood mailbox (the one set up for Nextdoor and Ring Neighbors
+emails, using its app password). Put the address to send it to in `~/homecam/recap.json`:
+
+```json
+{ "to": "you@example.com" }
+```
+
+To send one now as a test: `node ~/homecam/dashboard/recap.js --now` (last 30 days).
+
 ## Watching a recording
 
 Tap the picture to pause or play. The buttons on the picture are ⏸/▶, the speed button (it shows
