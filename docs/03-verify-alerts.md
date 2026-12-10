@@ -60,7 +60,7 @@ This works whether the app was closed or already open in the background. If the 
 which notification was tapped (iPhone drops it when the app was closed, even hours later), the app
 asks the home computer for your newest alert that reached your phone in the past 12 hours and that
 you have not opened yet, and opens that. Each alert does this once at most: opening it, from a tap
-or from Alert history, marks it opened. A real tap always wins over this.
+or from Alert history, marks it opened. A real tap always wins over this. Once an alert has opened, the app checks a few seconds later that it is still showing it, and opens it again if something took it away before you touched the screen.
 
 If an alert arrives while the app is already on screen, the app shows its own alert bar at the top
 (iPhone ignores a tap on the system banner in that case). Tap **View** to open the event, or × to

@@ -1,0 +1,72 @@
+// Local test bench for "a tapped alert opens its recording". Serves the real dashboard page and
+// service worker with made-up cameras, events and alerts (no camera hub, no personal data), so the
+// tap paths can be replayed in a browser: node scripts/tap-harness.js [port], then open
+// http://localhost:<port>/?scenario=<name>. The page reports where it ended up to /result, which
+// /results returns. Scenarios set up the phone side (the worker's note, a pending server tap, an
+// unseen alert) the way an iPhone leaves them.
+const http = require('http'), fs = require('fs'), path = require('path');
+const ROOT = path.join(__dirname, '..', 'dashboard');
+const PORT = +process.argv[2] || 8099;
+const now = Date.now(), min = 60e3;
+// One wired camera with a finished recording 15 minutes ago, one still recording, one battery camera.
+const ev = (camera, clip, ago, dur, labels) => ({ camera, type: 'motion', start: now - ago * min, end: dur ? now - ago * min + dur * 1000 : null, labels: labels || {}, clip, thumb: false });
+const EVENTS = [
+  ev('Porch', '7000000000000000001', 15, 96, { person: 0.83 }),
+  ev('Porch', '7000000000000000002', 40, 60, { vehicle: 0.8 }),
+  ev('Garden', '7000000000000000003', 9, 70, { person: 0.9 }),
+  { camera: 'Drive', type: 'motion', start: now - 0.5 * min, end: null, labels: {}, clip: null },
+];
+const ALERTS = [
+  { id: 'a1f0a1f0a1', at: now - 14.5 * min, kind: 'person', title: '👤 Person at Porch', body: 'Now · tap to watch live', camera: 'Porch', clip: '1796000000000001', url: '/#/cam/Porch', sent: 2, to: ['Tester'] },   // own-copy clip id the list doesn't show (the maker's copy is listed)
+  { id: 'b2b0b2b0b2', at: now - 9 * min, kind: 'person', title: '👤 Person at Garden', body: 'Now', camera: 'Garden', clip: '7000000000000000003', url: '/#/cam/Garden', sent: 1, to: ['Tester'] },
+  { id: 'c3c0c3c0c3', at: now - 0.4 * min, kind: 'motion', title: '🏃 Motion at Drive', body: 'Tap to see', camera: 'Drive', clip: null, url: '/#/cam/Drive', sent: 1, to: ['Tester'] },
+];
+const DEVICES = [
+  { id: '1', name: 'Porch', online: true, battery: null, model: 'Test cam' },
+  { id: '2', name: 'Garden', online: true, battery: 80, model: 'Test cam' },
+  { id: '3', name: 'Drive', online: true, battery: null, model: 'Test cam' },
+];
+let tapped = null, results = [], opened = {};
+const scen = {};   // scenario -> server side setup
+scen.serverTap = () => { tapped = { url: '/#/alert/a1f0a1f0a1', at: Date.now() }; };
+const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+// Watches the page: every hash change, view and open player, reported every 300 ms for 12 s.
+const PROBE = `<script>(function(){
+  const q = new URLSearchParams(location.search), sc = q.get('scenario') || 'none', log = [], t0 = Date.now();
+  Object.defineProperty(navigator, 'standalone', { get: () => true });
+  const rec = (k, v) => log.push([Date.now() - t0, k, v]);
+  addEventListener('hashchange', e => rec('hash', location.hash));
+  addEventListener('error', e => rec('error', String(e.message)));
+  addEventListener('unhandledrejection', e => rec('reject', String(e.reason && e.reason.message || e.reason)));
+  const rs = history.replaceState.bind(history); history.replaceState = (a, b, u) => { rec('replace', String(u)); return rs(a, b, u); };
+  const txt = sel => { const e = document.querySelector(sel); return e ? e.textContent.trim().slice(0, 80) : null; };
+  const done = () => fetch('/result', { method: 'POST', body: JSON.stringify({ sc, log, end: { hash: location.hash, camPage: txt('.camhead h3'), player: txt('#vtitle'), card: txt('#alertcard'), section: txt('h2.sec'), liveBtn: txt('#golive') } }) });
+  setTimeout(done, +(q.get('wait') || 12000));
+})();</script>`;
+http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), p = u.pathname;
+  if (p === '/' || p === '/index.html') {
+    const sc = u.searchParams.get('scenario'); if (scen[sc]) scen[sc]();
+    let h = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    h = h.replace('<script>', PROBE + '<script>');
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(h);
+  }
+  // The worker's note, as a tap leaves it, then the app starts.
+  if (p === '/setnote') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<script>caches.open('hc-open').then(c => c.put('/pending-open', new Response(JSON.stringify({ url: location.origin + '/#/alert/' + ${JSON.stringify(u.searchParams.get('id') || 'a1f0a1f0a1')}, at: Date.now() })))).then(() => location.replace('/?scenario=note'));</script>`); }
+  if (p === '/sw.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(fs.readFileSync(path.join(ROOT, 'sw.js'))); }
+  if (p.startsWith('/icon') || p === '/apple-touch-icon.png') { const f = path.join(ROOT, 'icons', path.basename(p)); if (fs.existsSync(f)) { res.writeHead(200); return res.end(fs.readFileSync(f)); } }
+  if (p === '/api/events') return json(res, 200, { now: Date.now(), cameras: [], events: EVENTS, total: EVENTS.length, links: {}, starred: [] });
+  if (p === '/api/devices') return json(res, 200, { linked: true, v: 'test', devices: DEVICES });
+  if (p === '/api/me') return json(res, 200, { name: 'Tester', role: 'admin' });
+  if (p === '/api/prefs') return json(res, 200, { columns: 2, hidden: [], order: [], showActivity: true });
+  if (p === '/api/alerts') { const id = u.searchParams.get('id'); return json(res, 200, { now: Date.now(), alerts: id ? ALERTS.filter(a => a.id === id) : ALERTS }); }
+  if (p === '/api/alerts/unseen') { const a = ALERTS.find(x => !opened[x.id]); return json(res, 200, { alert: u.searchParams.get('none') ? null : a || null }); }
+  if (p === '/api/alerts/opened') { let b = ''; req.on('data', c => b += c); return req.on('end', () => { try { opened[JSON.parse(b).id] = 1; } catch {} json(res, 200, { ok: true }); }); }
+  if (p === '/api/tapped') { if (req.method === 'POST') return json(res, 200, { ok: true }); const t = tapped; tapped = null; return json(res, 200, t || {}); }
+  if (p === '/result') { let b = ''; req.on('data', c => b += c); return req.on('end', () => { try { results.push(JSON.parse(b)); } catch {} json(res, 200, { ok: true }); }); }
+  if (p === '/results') return json(res, 200, results);
+  if (p === '/reset') { results = []; opened = {}; tapped = null; return json(res, 200, { ok: true }); }
+  if (p === '/api/around') return json(res, 200, { items: [], feeds: [], located: true, links: [] });
+  if (p.startsWith('/api/')) return json(res, 200, {});
+  res.writeHead(404); res.end();
+}).listen(PORT, () => console.log('tap harness on http://localhost:' + PORT));

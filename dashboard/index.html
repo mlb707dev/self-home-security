@@ -2376,8 +2376,28 @@ function openLive(name) {
   let tries = 0;
   const t = setInterval(() => { const b = $('golive'), ok = b && b.dataset.id === d.id; if (ok || ++tries > 30) { clearInterval(t); if (ok && S.liveOn !== d.id) b.click(); } }, 100);
 }
-async function showAlert(a) {
+// After a tapped alert opens, the app checks it is still showing it (2, 6 and 12 s later). If
+// something took it away without a finger on the screen, it opens it again (twice at most) and
+// reports what it found, so a break shows up in the tap log without anyone having to report it.
+let alertGuard = null, lastTouch = 0;
+addEventListener('pointerdown', () => { lastTouch = Date.now(); }, true);
+function alertState() {
+  const v = document.querySelector('.sheet.player video');
+  return { route: route() || '', view: S.view || '', player: !!v, vready: v ? v.readyState : -1, verr: v && v.error ? v.error.code : 0, vt: v ? Math.round(v.currentTime) : -1, live: !!S.liveOn, hidden: document.hidden };
+}
+function guardAlert(a) {
+  const g = alertGuard = { a, at: Date.now(), tries: 0 };
+  const check = when => setTimeout(() => {
+    if (alertGuard !== g) return;
+    const st = alertState(), showing = a.camera ? (st.route === a.camera || st.player) : true;
+    tapDiag('opened-' + when, { id: a.id, ok: showing, ...st });
+    if (!showing && !st.hidden && lastTouch < g.at && g.tries < 2) { g.tries++; tapDiag('reopen', { id: a.id, try: g.tries }); showAlert(a, true); }
+  }, when * 1000);
+  [2, 6, 12].forEach(check);
+}
+async function showAlert(a, again) {
   if (!a) return openAlerts();
+  if (!again) guardAlert(a);
   fetch('/api/alerts/opened', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ id: a.id }) }).catch(() => {});   // opened: never opened again by itself
   closeMenu(true); document.querySelectorAll('.sheetbg').forEach(x => x.remove());
   // A camera alert opens what was recorded then, whenever it is tapped: the alert's own recording
