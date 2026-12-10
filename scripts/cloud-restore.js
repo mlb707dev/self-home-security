@@ -36,7 +36,7 @@ if (/^HCKIT1-/.test(keyArg.trim())) {
       console.log('settings backup from', new Date(data.at).toLocaleString(), '→', path.join(out, 'settings'));
     }
     const seen = new Set(); let n = 0, failed = 0;
-    for (const o of objs.filter(o => /^(keep|recent)\/.+\.hce$/.test(o.key)).sort((a, b) => a.key.startsWith('keep') ? -1 : 1)) {
+    for (const o of objs.filter(o => /^(star|keep|recent)\/.+\.hce$/.test(o.key)).sort((a, b) => a.key.startsWith('keep') ? -1 : 1)) {
       const id = o.key.replace(/^\w+\/|\.hce$/g, ''); if (seen.has(id)) continue; seen.add(id);
       const r = clips[id] || {}, t = new Date(r.start || o.at);
       const stamp = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')} ${String(t.getHours()).padStart(2, '0')}-${String(t.getMinutes()).padStart(2, '0')}-${String(t.getSeconds()).padStart(2, '0')}`;

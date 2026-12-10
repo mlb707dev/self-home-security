@@ -3,6 +3,7 @@
 // archive drive, so a stolen or burnt computer never takes unsent clips with it.
 //  - recent/<id>.hce : every clip, removed after RECENT_DAYS
 //  - keep/<id>.hce   : person / vehicle / doorbell clips, removed after KEEP_DAYS
+//  - star/<id>.hce   : starred recordings (stars.js), never removed by age, deleted once unstarred
 //  - thumb/<id>.hce  : each backed-up clip's picture, removed with its last clip copy
 //  - settings/latest.hcs and settings/<date>.hcs : this app's settings and history (the list in
 //    SETTINGS_FILES, never the hub login), sent hourly when they changed; dated copies kept 30 days
@@ -15,6 +16,7 @@
 // Settings: ~/homecam/cloud.json = { endpoint, bucket, accessKeyId, secretAccessKey, region? }
 // (owner-only file, entered from the app's Cloud backup screen; never in this repository).
 const crypto = require('crypto');
+const stars = require('./stars');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -34,7 +36,7 @@ const SETTINGS_DAYS = 30;
 // (.dashboard-cred: a new hub has its own), not the cloud files (the kit has those), not caches.
 const SETTINGS_FILES = ['cameras.json', 'camera-settings.json', 'dashboard-prefs.json', 'dashboard-users.json', '.dashboard-key',
   '.tailscale-api', 'push-vapid.json', 'push-subs.json', 'clips.json', 'events.log', 'alert-history.json', 'outages.json',
-  'around.json', 'around-history.json', 'around-places.json', 'around-mail.json', 'around-mail-items.json', 'ring-neighbors.json', 'ring-neighbors-items.json', 'archive.json',
+  'around.json', 'around-history.json', 'around-places.json', 'around-mail.json', 'around-mail-items.json', 'ring-neighbors.json', 'ring-neighbors-items.json', 'starred.json', 'archive.json',
   'watchdog.json', 'recap.json', 'tuning.json', 'warm-cameras.json', 'live-times.json', 'perf-history.json', 'brand'];
 const PENDING = path.join(DIR, 'restore-pending');
 const STATE = path.join(DIR, 'cloud-state.json');   // { settingsHash, settingsAt, kitSavedAt }
@@ -188,8 +190,9 @@ async function expire() {
   const now = Date.now();
   for (const [k, e] of Object.entries(ledger)) {
     if (e.cls === 'share') { if (now < e.exp) continue; }
-    else if (e.cls === 'thumb') { const id = k.slice(6, -4); if (ledger['recent/' + id + '.hce'] || ledger['keep/' + id + '.hce'] || now - e.at < 864e5) continue; }
+    else if (e.cls === 'thumb') { const id = k.slice(6, -4); if (ledger['recent/' + id + '.hce'] || ledger['keep/' + id + '.hce'] || ledger['star/' + id + '.hce'] || now - e.at < 864e5) continue; }
     else if (e.cls === 'settings') { if (k === 'settings/latest.hcs' || now - e.at < SETTINGS_DAYS * 864e5) continue; }
+    else if (e.cls === 'star') { if (stars.has(k.slice(5, -4))) continue; }   // starred: kept until unstarred
     else { const days = e.cls === 'keep' ? KEEP_DAYS : RECENT_DAYS; if (now - e.at < days * 864e5) continue; }
     await s3('DELETE', k); delete ledger[k]; saveLedger();
   }
@@ -220,10 +223,12 @@ async function pump() {
     };
     for (const id of ids) { const r = store[id]; if (r.start > since && !r.live) await one(id, r, 'recent'); }
     for (const id of ids) { const r = store[id]; if (r.labeled && important(r) && r.start > Date.now() - KEEP_DAYS * 864e5) await one(id, r, 'keep'); }
+    // starred: their own folder, so no age rule (the app's or a bucket lifecycle rule) ever removes them
+    for (const id of ids) { const r = store[id]; if (!r.live && stars.has(id)) await one(id, r, 'star'); }
     let thumbs = 0;   // at most 40 a pass, so a first backfill never holds up the next clip
     if (deps.thumbPath) for (const id of ids) {   // each backed-up clip's picture, so a restored list has its pictures
       if (thumbs >= 40) break;
-      if (ledger['thumb/' + id + '.hce'] || !(ledger['recent/' + id + '.hce'] || ledger['keep/' + id + '.hce'])) continue;
+      if (ledger['thumb/' + id + '.hce'] || !(ledger['recent/' + id + '.hce'] || ledger['keep/' + id + '.hce'] || ledger['star/' + id + '.hce'])) continue;
       const f = deps.thumbPath(id); if (!fs.existsSync(f)) continue;
       try { const body = await encrypt(await fs.promises.readFile(f), 'thumb:' + id); await s3('PUT', 'thumb/' + id + '.hce', body);
         ledger['thumb/' + id + '.hce'] = { size: body.length, at: Date.now(), cls: 'thumb' }; saveLedger(); thumbs++; } catch { break; }
@@ -280,6 +285,7 @@ function backedUp(id, r) {
   if (r.start > Date.now() - RECENT_DAYS * 864e5 && !ledger['recent/' + id + '.hce']) return false;
   if (!r.labeled) return false;   // labelling may still mark it important, which adds a long-term copy
   if (important(r) && r.start > Date.now() - KEEP_DAYS * 864e5 && !ledger['keep/' + id + '.hce']) return false;
+  if (stars.has(id) && !ledger['star/' + id + '.hce']) return false;
   return true;
 }
 
@@ -309,7 +315,7 @@ async function decrypt(buf, aad) {
   try { out.push(d.final()); } catch { throw new Error('wrong recovery key, or the file is damaged'); }
   return Buffer.concat(out);
 }
-const clipKey = id => ledger['keep/' + id + '.hce'] ? 'keep/' + id + '.hce' : ledger['recent/' + id + '.hce'] ? 'recent/' + id + '.hce' : null;
+const clipKey = id => ledger['star/' + id + '.hce'] ? 'star/' + id + '.hce' : ledger['keep/' + id + '.hce'] ? 'keep/' + id + '.hce' : ledger['recent/' + id + '.hce'] ? 'recent/' + id + '.hce' : null;
 const hasClip = id => !!(conf() && clipKey(id));
 // A clip from the cloud as it arrives, so playback starts before the whole file is here:
 // { size, chunks } where chunks yields the opened video; the last step checks the GCM tag and
@@ -402,10 +408,10 @@ async function restore(text) {
     const led = {};
     for (const o of objs) {
       const cls = o.key.split('/')[0];
-      if (!['recent', 'keep', 'thumb', 'settings', 'share'].includes(cls)) continue;
+      if (!['recent', 'keep', 'star', 'thumb', 'settings', 'share'].includes(cls)) continue;
       const e = { size: o.size, at: o.at, cls };
       if (cls === 'share') e.exp = o.at + 7 * 864e5;
-      if (cls === 'recent' || cls === 'keep') { const r = clips[o.key.slice(cls.length + 1, -4)]; if (r) { e.camera = r.camera; e.start = r.start; } }
+      if (cls === 'recent' || cls === 'keep' || cls === 'star') { const r = clips[o.key.slice(cls.length + 1, -4)]; if (r) { e.camera = r.camera; e.start = r.start; } }
       led[o.key] = e;
     }
     fs.rmSync(PENDING, { recursive: true, force: true }); fs.mkdirSync(PENDING, { recursive: true, mode: 0o700 });

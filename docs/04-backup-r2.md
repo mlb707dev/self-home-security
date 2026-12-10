@@ -60,7 +60,7 @@ There is no charge for downloads, the first 10 GB per month is free, and storage
    - Keep **public access disabled**.
    - Keep **no public r2.dev URL**.
 3. Lifecycle rules:
-   - `keep-12-months`: transition to **Infrequent Access after 30 days**, **delete after 365 days**.
+   - `keep-12-months`, limited to the prefix `keep/`: transition to **Infrequent Access after 30 days**, **delete after 365 days**. Limit it to `keep/` so it never touches starred recordings (`star/`).
    - Keep the default rule that aborts unfinished multipart uploads after 7 days.
 4. API token: R2 → Manage API tokens → **Object Read & Write, scoped to this one bucket only**. Paste it into the app's **Recordings and backups** screen (below). Never put it in a repo or a chat.
 
@@ -70,6 +70,7 @@ Offsite comes **first**: every clip is sent the moment it lands on the camera co
 
 - `recent/<id>.hce`: every clip, removed after **30 days**.
 - `keep/<id>.hce`: people, vehicles and doorbell presses, removed after **12 months**. Copied once labels arrive.
+- `star/<id>.hce`: recordings someone starred (⭐ in the player), kept until they are unstarred, however old.
 - `thumb/<id>.hce`: each backed-up clip's picture for the Activity list, removed with its last clip copy.
 - `settings/latest.hcs` (plus a dated copy kept 30 days): the app's settings, people and their sign-in links, phones' notification subscriptions, Around you, alert and outage history, and the list of recordings. Sent hourly when something changed (or **Back up settings now**). Never the camera hub's own login, since a new hub has its own.
 - **Encrypted on the computer** (AES-256-GCM) before upload, so the provider only stores ciphertext. The key lives on the camera computer. Without it, nobody can open the backups.

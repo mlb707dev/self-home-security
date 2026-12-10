@@ -5,6 +5,7 @@
 const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
+const stars = require('./stars');
 const path = require('path');
 const os = require('os');
 // A restore from the cloud backup leaves its files in ~/homecam/restore-pending/: put them in place
@@ -752,6 +753,16 @@ http.createServer(async (req, res) => {
       events: events.slice(0, limit),
       total: events.length,
       links: linkMap(),
+      starred: stars.list(),
+    });
+  }
+  // Star a recording (anyone signed in): starred recordings are kept from every automatic clean-up.
+  if (url.pathname === '/api/star' && req.method === 'POST') {
+    return body(req, 300, j => {
+      const id = String((j && j.clip) || '');
+      if (!/^\d{5,30}$/.test(id)) return json(res, 400, { error: 'bad recording' });
+      try { const on = stars.set(id, !!j.on, me.name || me.email || null); if (on && cloud.kick) cloud.kick(); return json(res, 200, { clip: id, starred: on, list: stars.list() }); }
+      catch (e) { return json(res, 500, { error: 'could not save' }); }
     });
   }
   if (url.pathname === '/api/clientlog' && req.method === 'POST') {

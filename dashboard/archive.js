@@ -21,6 +21,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const stars = require('./stars');
 
 const DIR = process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam');
 const CONF = path.join(DIR, 'archive.json');
@@ -180,7 +181,7 @@ async function tidy(opts, force) {
       if (tags.length) { fs.appendFileSync(path.join(r, 'index.log'), JSON.stringify({ id: e.id, tags, rechecked: Date.now() }) + '\n'); e.tags = tags; out.kept++; return false; }
       return true;
     };
-    const drop = (e, why) => { out.freedGB += sizeOf(e) / 1e9; removeClip(r, e, why); out.removed++; };
+    const drop = (e, why) => { if (stars.has(e.id)) return; out.freedGB += sizeOf(e) / 1e9; removeClip(r, e, why); out.removed++; };
     // 1. nothing-happened recordings older than PLAIN_DAYS
     const cutoff = Date.now() - PLAIN_DAYS * 864e5;
     for (const e of all.filter(e => e.start < cutoff)) if (await nothingHappened(e)) drop(e, `nothing found after ${PLAIN_DAYS} days (labels, nearby alerts and events, second-by-second look)`);

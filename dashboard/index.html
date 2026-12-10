@@ -289,6 +289,8 @@ function tile(d) {
 }
 
 const TAGS = { person:'👤 Person', vehicle:'🚗 Vehicle', animal:'🐾 Animal' };
+// Starred recordings, shared by the household (server keeps them from every clean-up).
+const starred = clip => !!clip && ((S.events && S.events.starred) || []).includes(clip);
 const KIND = { doorbell:'Doorbell pressed', motion:'Motion', linked:'Linked recording', live:'Live view' };
 function tagsOf(evs) {
   const set = new Set(); evs.forEach(e => Object.keys(e.labels || {}).forEach(k => set.add(k)));
@@ -353,10 +355,10 @@ function eventRows(evs, showCam) {
       const px = partners.find(x => x.camera === c);
       return `<button class="camchip" data-cam="${esc(c)}" ${px && clipEv ? `data-set="${clipEv.clip}" data-clip="${px.clip}"` : ''}>${esc(c)} ${tagsOf(px ? [px] : g.evs.filter(x => x.camera === c))}</button>`; }).join('')}</div>` : '';
     html += `<div class="ev" data-cam="${esc(e.camera)}" ${clipEv ? `data-clip="${clipEv.clip}"` : ''}>${pic}
-      <div style="min-width:0"><div class="t">${title} <span class="tags">${tagsOf(own)}</span></div><div class="m">${sub}${clipEv ? '<span class="play">▶ Play</span>' : ''}</div>${e.type === 'linked' ? `<div class="m">🔗 Recording because of ${origin ? esc(KIND[origin.type] || 'motion').toLowerCase() + ' at <b>' + esc(origin.camera) + '</b>' : 'a linked camera'}</div>` : ''}${with_}</div>
+      <div style="min-width:0"><div class="t">${g.evs.some(x => starred(x.clip)) ? '<span class="starmark" aria-label="Starred">⭐</span> ' : ''}${title} <span class="tags">${tagsOf(own)}</span></div><div class="m">${sub}${clipEv ? '<span class="play">▶ Play</span>' : ''}</div>${e.type === 'linked' ? `<div class="m">🔗 Recording because of ${origin ? esc(KIND[origin.type] || 'motion').toLowerCase() + ' at <b>' + esc(origin.camera) + '</b>' : 'a linked camera'}</div>` : ''}${with_}</div>
       <div class="time">${fmtTime(e.start)}</div></div>`;
   }
-  return html || '<div class="empty">No events match.</div>';
+  return html || `<div class="empty">${S.type === 'starred' ? 'No starred recordings yet. Open a recording and tap ☆ Star to keep it.' : 'No events match.'}</div>`;
 }
 
 // Smart search: plain-language questions like "people last 24 hrs", "motion on driveway yesterday",
@@ -431,7 +433,7 @@ function parseQuery(raw) {
 
 function filtered(cam) {
   const out = filteredOnly(cam);
-  if (cam || (S.type === 'all' && !S.q.trim())) return out;
+  if (cam || S.type === 'starred' || (S.type === 'all' && !S.q.trim())) return out;
   const have = new Set(out.map(e => e.clip || e)), add = [];
   for (const e of out) for (const p of partnersOf(e)) if (!have.has(p.clip)) { have.add(p.clip); add.push(p); }
   return add.length ? [...out, ...add].sort((a, b) => b.start - a.start) : out;
@@ -443,7 +445,7 @@ function filteredOnly(cam) {
   const L = (e, k) => !!(e.labels && e.labels[k]);
   const door = name => { const d = dev(name); return d.doorbell || /front|door|porch/i.test(name); };
   return (S.events ? S.events.events : []).filter(e => (!cam || e.camera === cam) &&
-    (S.type === 'all' || (['person','vehicle','animal'].includes(S.type) ? L(e, S.type) : e.type === S.type)) && (
+    (S.type === 'all' || (S.type === 'starred' ? starred(e.clip) : ['person','vehicle','animal'].includes(S.type) ? L(e, S.type) : e.type === S.type)) && (
     !q ? true : P.any
       ? (!P.cams.length || P.cams.includes(e.camera)) && (!P.since || e.start >= P.since) && (!P.until || e.start < P.until) && (!P.type || e.type === P.type)
         && (!P.label || L(e, P.label))
@@ -477,7 +479,7 @@ function querySummary(n) {
 
 function filterBar(withSearch) {
   return `<div class="bar">
-    ${[['all','All'],['person','👤 People'],['vehicle','🚗 Vehicles'],['animal','🐾 Animals'],['doorbell','🔔 Doorbell']].map(([t, l]) => `<button class="chip ${S.type === t ? 'on' : ''}" data-type="${t}">${l}</button>`).join('')}
+    ${[['all','All'],['starred','⭐ Starred'],['person','👤 People'],['vehicle','🚗 Vehicles'],['animal','🐾 Animals'],['doorbell','🔔 Doorbell']].map(([t, l]) => `<button class="chip ${S.type === t ? 'on' : ''}" data-type="${t}">${l}</button>`).join('')}
     ${withSearch ? `<input type="search" id="q" placeholder="Search: people last 24 hrs, doorbell today…" value="${esc(S.q)}">` : ''}</div>`;
 }
 
@@ -1854,11 +1856,15 @@ function openClip(e, set, start) {
     <div class="vwrap"><video id="vid" playsinline autoplay muted preload="auto" disableremoteplayback x-webkit-airplay="deny"></video><div class="holdlayer" id="vlayer"></div><div class="speed" id="vspeed">2× ▶▶</div>
       <div class="vscrub" id="vscrub"><span id="vcur">0:00</span><input type="range" id="vseek" min="0" max="1000" step="1" value="0" aria-label="Position"><span id="vdur">0:00</span></div>
       <div class="vbar"><button id="vpp" aria-label="Pause">⏸</button><button id="v2x" aria-label="Speed 1×, tap for 2×">1×</button><button id="vbig" aria-label="Full view">⛶</button></div></div>
-    <div class="ctlrow"><button class="tog" id="vsound">🔇 Sound off</button><button class="tog" id="vfull">⛶ Full screen</button><button class="tog" id="vshare">⤴ Share</button><span class="note" style="margin:0;padding:6px 10px">Hold for 2× (tap for normal speed) · tap to pause · pinch or double-tap the middle to zoom · double-tap a side to skip 10 s · swipe down to close</span></div>
+    <div class="ctlrow"><button class="tog" id="vsound">🔇 Sound off</button><button class="tog" id="vfull">⛶ Full screen</button><button class="tog" id="vstar">☆ Star</button><button class="tog" id="vshare">⤴ Share</button><span class="note" style="margin:0;padding:6px 10px">Hold for 2× (tap for normal speed) · tap to pause · pinch or double-tap the middle to zoom · double-tap a side to skip 10 s · swipe down to close</span></div>
     <div id="vmsg" class="note" style="margin-top:8px">Loading the recording…</div>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="big-btn dark" id="vcam" style="margin:0"></button><button class="big-btn dark" id="vclose" style="margin:0">Close</button></div></div>`;
   document.body.appendChild(bg);
-  const v = $('vid'), close = () => { v.pause(); v.removeAttribute('src'); v.load(); bg.remove(); };
+  let starChanged = false;
+  const v = $('vid'), close = () => { v.pause(); v.removeAttribute('src'); v.load(); bg.remove();
+    // the list behind shows the new star (redrawn in place: a full redraw of a camera page restarts live)
+    if (starChanged) { const l = $('list'), r = route(); if (l && !S.view) { l.innerHTML = eventRows(filtered(r || null), !r); wire(); } } };
+  const paintStar = () => { const b = $('vstar'); if (!b) return; const on = starred(set[cur].clip); b.textContent = on ? '⭐ Starred' : '☆ Star'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); };
   const show = i => {
     cur = i; const x = set[i];
     $('vtitle').innerHTML = `${esc(x.camera)} <span class="tags">${tagsOf([x])}</span>`;
@@ -1866,6 +1872,7 @@ function openClip(e, set, start) {
     $('vcam').textContent = `${x.camera} ›`;
     if (x.duringLive) $('vsub').textContent += ' · saved inside a live-view recording';
     bg.querySelectorAll('.camtabs .tog').forEach(b => b.classList.toggle('on', +b.dataset.i === i));
+    paintStar();
     const m = $('vmsg'); if (m) m.textContent = 'Loading the recording…'; else bg.querySelector('.ctlrow').insertAdjacentHTML('afterend', '<div id="vmsg" class="note" style="margin-top:8px">Loading the recording…</div>');
     v.src = `/clip/${x.clip}${x.at ? '#t=' + x.at : ''}`;
     if (x.at) v.addEventListener('loadedmetadata', () => { if (v.currentTime < x.at - 1) v.currentTime = x.at; }, { once:true });
@@ -1908,6 +1915,17 @@ function openClip(e, set, start) {
   $('vfull').onclick = () => { fullScreen(v); setTimeout(paintBar, 800); };
   const sh = $('vshare');
   if (sh) sh.onclick = () => shareSheet(set[cur]);
+  // Star: kept from every automatic clean-up, and found again with the ⭐ Starred filter.
+  $('vstar').onclick = async () => {
+    const x = set[cur]; if (!x || !x.clip) return;
+    const on = !starred(x.clip), b = $('vstar'); b.disabled = true;
+    try {
+      const r = await fetch('/api/star', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ clip: x.clip, on }) });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error || 'failed');
+      if (S.events) S.events.starred = j.list; starChanged = true;
+    } catch { b.textContent = 'Could not save, try again'; setTimeout(paintStar, 2000); }
+    b.disabled = false; paintStar();
+  };
   bg.querySelectorAll('.camtabs .tog').forEach(b => b.onclick = () => show(+b.dataset.i));
   swipeToClose(bg.querySelector('.sheet'), close);
   v.onplaying = () => { const m = $('vmsg'); if (m) m.remove(); };

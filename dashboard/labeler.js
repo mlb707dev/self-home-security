@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
+const stars = require('./stars');
 
 const DIR = process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam');
 const STORE = path.join(DIR, 'clips.json');
@@ -243,7 +244,7 @@ async function discover(all) {
   for (const id of recent) { const st = download(id); if (st) await st.promise; }
   for (const id of fresh.filter(id => !recent.includes(id))) if (!labelQueue.includes(id)) labelQueue.push(id);
   const cutoff = Date.now() - KEEP_DAYS * 864e5;
-  for (const [id, r] of Object.entries(store)) if (r.start < cutoff) { delete store[id]; fs.rmSync(path.join(THUMBS, id + '.jpg'), { force: true }); }
+  for (const [id, r] of Object.entries(store)) if (r.start < cutoff && !stars.has(id)) { delete store[id]; fs.rmSync(path.join(THUMBS, id + '.jpg'), { force: true }); }
   lastRun = Date.now();
 }
 

@@ -202,6 +202,17 @@ To set this up by hand, the same settings live in `~/homecam/around.json` on the
 (`lat`, `lon`, `place`, `state`, the source switches, `feeds` and `links`, where each link has a
 `name`, a `url` and an optional `app` address such as `name://`).
 
+## Star a recording
+
+Open a recording → **☆ Star**. Starred recordings show ⭐ on their card and are listed together
+under the **⭐ Starred** filter (on the home screen and on each camera's page). The star is shared
+by everyone in the household, and anyone can add or remove one.
+
+A starred recording is kept until it is unstarred: it stays in the Activity list past the usual
+30 days, the recording drive's nightly tidy skips it, and the cloud backup keeps a copy under
+`star/` that no age rule removes (see [backup](04-backup-r2.md)). Unstarring returns it to the
+normal rules, and its `star/` copy is deleted within the hour.
+
 ## Share a recording
 
 Open a recording → **⤴ Share**:

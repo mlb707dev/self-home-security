@@ -16,7 +16,7 @@ When the subscription lapses you lose nothing that matters, and you gain a syste
 | **Speed** | Smart alerts usually wait for the cloud to analyse the clip | People are flagged from the live picture within seconds |
 | **Every alert** | Opens the app | Motion and people open the recording of that exact event, even hours later; a camera down opens what happened, since when and why; 30-day alert history |
 | **Scorecard** | Not offered | Per camera: share of the maker's motion caught here, seconds to alert, seconds to live |
-| **Search** | Scroll and filter | Plain-language search, on the device: *"people last 24 hrs"*, *"cars in driveway today"* |
+| **Search** | Scroll and filter | Plain-language search, on the device: *"people last 24 hrs"*, *"cars in driveway today"*; star any recording to keep it for good and filter by ⭐ Starred |
 | **Neighborhood** | One app's feed at a time | One newest-first feed from weather, police and city alerts, Nextdoor and Ring Neighbors posts (from their emails), local news and your own feeds, each post tagged by source and linking to the original; break-ins, theft and danger alert at any hour, lost-pet and everyday posts stay quiet; snooze it alone and search a year of history |
 | **Related cameras** | Set in the maker's app | Any camera can bring others into the recording; the player plays the linked cameras one after another as one incident |
 | **History** | Weeks to months, in someone else's cloud | Years on your own drive, plus an encrypted offsite copy |
