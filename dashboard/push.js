@@ -146,10 +146,10 @@ async function sendOne(sub, msg, contact, noTopic) {
 async function send(kind, msg, contact, onlyEndpoint, camera) {
   const now = Date.now();
   const list = readSubs().filter(s => onlyEndpoint ? s.endpoint === onlyEndpoint : wants(cleanPrefs(s.prefs), kind, camera, now));
-  const gone = [], errors = [];
-  await Promise.all(list.map(s => sendOne(s, msg, contact).then(r => { if (r === 'gone') gone.push(s.endpoint); }).catch(e => errors.push(e.message))));
+  const gone = [], errors = [], to = new Set();   // to: who it reached, so a tap the phone loses can still be opened
+  await Promise.all(list.map(s => sendOne(s, msg, contact).then(r => { if (r === 'gone') gone.push(s.endpoint); else if (s.who) to.add(s.who); }).catch(e => errors.push(e.message))));
   if (gone.length) writeSecret(SUBS, readSubs().filter(s => !gone.includes(s.endpoint)));
-  return { sent: list.length - gone.length - errors.length, gone: gone.length, errors };
+  return { sent: list.length - gone.length - errors.length, gone: gone.length, errors, to: [...to] };
 }
 
 // Whether any phone would take this kind of alert now (so posts nobody wants don't fill Alert history).

@@ -210,7 +210,7 @@ const ringNeighbors = require('./ring-neighbors');   // Ring Neighbors posts thr
 let ringProblem = null;   // set once push is ready: one notice when reading has failed for 30 minutes
 if (process.env.HOMECAM_RING_NEIGHBORS !== '0') ringNeighbors.start(() => around.feed(true).catch(() => {}), msg => ringProblem && ringProblem(msg));
 const push = require('./push');
-ringProblem = msg => { const n = newAlert('system', { title: 'Ring Neighbors posts paused', body: 'The home computer cannot read Ring Neighbors: ' + msg + '. Open Safari on the home computer and check it is signed in to Ring.', tag: 'system-ring-neighbors', urgency: 'normal' }); logAlert(n.a); push.send('system', n.msg, pushContact()).then(r => settleAlert(n.a, r.sent)).catch(() => {}); };
+ringProblem = msg => { const n = newAlert('system', { title: 'Ring Neighbors posts paused', body: 'The home computer cannot read Ring Neighbors: ' + msg + '. Open Safari on the home computer and check it is signed in to Ring.', tag: 'system-ring-neighbors', urgency: 'normal' }); logAlert(n.a); push.send('system', n.msg, pushContact()).then(r => settleAlert(n.a, r.sent, r.to)).catch(() => {}); };
 let labeler = null, livestream = null, talk = null;
 if (live) { try { livestream = require('./livestream'); talk = require('./talk'); } catch {} }
 if (live && live.setBusy) live.setBusy(id => (livestream && livestream.streaming(id)) || recorder.recording().includes(id), id => livestream ? livestream.frame(id) : null);
@@ -510,7 +510,7 @@ http.createServer(async (req, res) => {
       logAlert(n.a);
       try {
         const r = await push.send('system', n.msg, pushContact(), undefined, camera);
-        settleAlert(n.a, r.sent);
+        settleAlert(n.a, r.sent, r.to);
         json(res, 200, { sent: r.sent });
       } catch (e) { json(res, 500, { error: String(e.message || e).slice(0, 120) }); }
     });
@@ -734,6 +734,23 @@ http.createServer(async (req, res) => {
   if (url.pathname === '/api/perf') {
     if (!admin) return json(res, 403, { error: 'admins only' });
     return json(res, 200, perf(Math.min(30, Math.max(1, +(url.searchParams.get('days') || 7)))));
+  }
+  // Alerts each person got and opened. On iPhone a notification tapped while the app is closed can
+  // start the app with no word of which one (seen 39 min and 9 h after it arrived), so the page asks
+  // for this person's newest alert they have not opened yet (12 h) and opens that.
+  if (url.pathname === '/api/alerts/opened' && req.method === 'POST') {
+    return body(req, 200, j => {
+      const a = ALERTS.find(x => x.id === String((j && j.id) || '')), who = me.name || '';
+      if (a && who) { a.opened = { ...(a.opened || {}), [who]: Date.now() }; saveAlerts(); }
+      return json(res, 200, { ok: !!a });
+    });
+  }
+  if (url.pathname === '/api/alerts/unseen') {
+    const who = me.name || '', now = Date.now();
+    const lastOpened = Math.max(0, ...ALERTS.filter(x => x.opened && x.opened[who]).map(x => x.at));
+    const a = who && ALERTS.find(x => !x.held && x.kind !== 'test' && (x.to || []).includes(who) && !(x.opened && x.opened[who])
+      && now - x.at < 12 * 3600e3 && x.at > lastOpened);
+    return json(res, 200, { alert: a ? { id: a.id, at: a.at, title: a.title } : null });
   }
   if (url.pathname === '/api/alerts') {
     const { events } = merged(), one = url.searchParams.get('id');
@@ -1064,8 +1081,8 @@ function logAlert(a) {
 }
 // An alert no phone got (snoozed, paused, quiet hours or switched off everywhere) stays in the
 // history marked held: a snooze silences the phone, it doesn't hide what happened.
-function settleAlert(a, sent) {
-  if (sent) { a.sent = sent; delete a.held; } else a.held = true;
+function settleAlert(a, sent, to) {
+  if (sent) { a.sent = sent; delete a.held; if (to && to.length) a.to = to; } else a.held = true;
   saveAlerts();
 }
 function newAlert(kind, msg, camera, extra) {
@@ -1090,7 +1107,7 @@ function notify(kind, msg, coolKey, coolMs, camera, extra) {
   const n = newAlert(kind, msg, camera, extra);
   logAlert(n.a);   // in Alert history before any phone can be tapped, so the tap always finds it
   push.send((extra && extra.sendKind) || kind, n.msg, pushContact(), undefined, camera)
-    .then(r => { settleAlert(n.a, r.sent); if (r.sent || r.errors.length || r.gone) console.log(new Date().toISOString(), 'push', kind, `${r.sent} sent`, r.gone ? r.gone + ' gone' : '', r.errors[0] || ''); })
+    .then(r => { settleAlert(n.a, r.sent, r.to); if (r.sent || r.errors.length || r.gone) console.log(new Date().toISOString(), 'push', kind, `${r.sent} sent`, r.gone ? r.gone + ' gone' : '', r.errors[0] || ''); })
     .catch(e => console.log(new Date().toISOString(), 'push failed', String(e.message || e).slice(0, 120)));
 }
 // Start waking a camera before the viewer arrives (see livestream.js). Battery cameras that

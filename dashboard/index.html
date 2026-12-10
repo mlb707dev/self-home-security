@@ -2287,20 +2287,13 @@ async function takePendingAlert(why) {
   } catch {}
   if (!got) try { const j = await (await fetch('/api/tapped', { cache:'no-store' })).json(); if (j && j.url) { got = j.url; how = 'server'; } } catch {}
   else fetch('/api/tapped', { cache:'no-store' }).catch(() => {});   // clear the copy there too
-  // Neither arrived (on iPhone the worker's tap handling doesn't always run): if an alert reached the
-  // phones while the app was away, opening the app now is almost always that alert's tap, so open it.
-  // Never when a tap already opened something in the last 20 s: the real tap wins over a guess.
-  // Up to an hour old it opens straight away (a cold start from a notification tapped 39 minutes
-  // later reached the worker with no tap at all). Older, up to 12 h, it is offered in the alert bar
-  // instead, once per alert, so a plain visit to the app is never taken over.
+  // Neither arrived (on iPhone a notification tapped while the app is closed starts it with no word
+  // of which one, even hours later): open this person's newest alert that reached their phone and
+  // they have not opened yet (the home computer keeps who got and who opened each, 12 h). Opening
+  // marks it, so each alert takes over the app once at most. A real tap in the last 20 s wins.
   if (!got && (why === 'visible' || why === 'late' || why === 'start') && Date.now() - alertOpenedAt > 20e3) try {
-    const away = +localStorage.getItem('hcAway') || 0;
-    const a = (await loadAlerts()).find(x => !x.held && x.kind !== 'test' && (away ? x.at > away && Date.now() - x.at < 12 * 3600e3 : Date.now() - x.at < 3 * 60e3));   // no record of leaving yet: only a fresh alert
-    if (a && Date.now() - a.at < 60 * 60e3) { got = '/#/alert/' + a.id; how = 'newest'; }
-    else if (a && localStorage.getItem('hcOffered') !== a.id) {
-      localStorage.setItem('hcOffered', a.id); how = 'offered';
-      inAppAlert({ title: a.title, body: ago(a.at), url: '/#/alert/' + a.id });
-    }
+    const j = await (await fetch('/api/alerts/unseen', { cache:'no-store' })).json();
+    if (j && j.alert) { got = '/#/alert/' + j.alert.id; how = 'unseen'; }
   } catch {}
   tapDiag(why || 'check', { how: how || 'none', got: got || '' });
   if (!got) return false;
@@ -2385,6 +2378,7 @@ function openLive(name) {
 }
 async function showAlert(a) {
   if (!a) return openAlerts();
+  fetch('/api/alerts/opened', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ id: a.id }) }).catch(() => {});   // opened: never opened again by itself
   closeMenu(true); document.querySelectorAll('.sheetbg').forEach(x => x.remove());
   // A camera alert opens what was recorded then, whenever it is tapped: the alert's own recording
   // plays from its start over that camera's page. If it is still being recorded, the camera shows

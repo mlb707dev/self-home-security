@@ -57,8 +57,10 @@ Every camera alert names its camera in the title ("🔔 Doorbell at Porch", "�
 Linked cameras (Camera settings → also record) each get their own card in Recent activity at the same time; the linked one says which camera's motion started it. Searches and filters show a match's linked recordings with it.
 
 This works whether the app was closed or already open in the background. If the phone doesn't pass on
-which notification was tapped (iPhone sometimes drops it), opening the app within 15 minutes of an
-alert opens the newest alert that arrived while the app was away. A real tap always wins over that guess.
+which notification was tapped (iPhone drops it when the app was closed, even hours later), the app
+asks the home computer for your newest alert that reached your phone in the past 12 hours and that
+you have not opened yet, and opens that. Each alert does this once at most: opening it, from a tap
+or from Alert history, marks it opened. A real tap always wins over this.
 
 If an alert arrives while the app is already on screen, the app shows its own alert bar at the top
 (iPhone ignores a tap on the system banner in that case). Tap **View** to open the event, or × to
