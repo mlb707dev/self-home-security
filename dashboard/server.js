@@ -205,7 +205,11 @@ const camsettings = require('./camsettings');
 const around = require('./around');
 const aroundMail = require('./around-mail');   // Nextdoor / Ring Neighbors emails into Around you
 if (process.env.HOMECAM_AROUND_MAIL !== '0') aroundMail.start(() => around.feed(true).catch(() => {}));   // new posts show (and can alert) at once
+const ringNeighbors = require('./ring-neighbors');   // Ring Neighbors posts through Safari on this computer
+let ringProblem = null;   // set once push is ready: one notice when reading has failed for 30 minutes
+if (process.env.HOMECAM_RING_NEIGHBORS !== '0') ringNeighbors.start(() => around.feed(true).catch(() => {}), msg => ringProblem && ringProblem(msg));
 const push = require('./push');
+ringProblem = msg => { const n = newAlert('system', { title: 'Ring Neighbors posts paused', body: 'The home computer cannot read Ring Neighbors: ' + msg + '. Open Safari on the home computer and check it is signed in to Ring.', tag: 'system-ring-neighbors', urgency: 'normal' }); logAlert(n.a); push.send('system', n.msg, pushContact()).then(r => settleAlert(n.a, r.sent)).catch(() => {}); };
 let labeler = null, livestream = null, talk = null;
 if (live) { try { livestream = require('./livestream'); talk = require('./talk'); } catch {} }
 if (live && live.setBusy) live.setBusy(id => (livestream && livestream.streaming(id)) || recorder.recording().includes(id), id => livestream ? livestream.frame(id) : null);
@@ -525,7 +529,7 @@ http.createServer(async (req, res) => {
     let diskFreeGB = null; try { const s = fs.statfsSync(HOME); diskFreeGB = +(s.bavail * s.bsize / 1e9).toFixed(1); } catch {}
     const evs = merged().events;
     return json(res, 200, { ok: true, contact: pushContact() || null, cameras, drive: archive.status(), cloud: cloud.status(),
-      recorder: recorder.status(), missed: missedRecordings(), lastEvent: evs.length ? Math.max(...evs.map(e => e.start)) : null, diskFreeGB });
+      recorder: recorder.status(), ringNeighbors: ringNeighbors.status(), missed: missedRecordings(), lastEvent: evs.length ? Math.max(...evs.map(e => e.start)) : null, diskFreeGB });
   }
   if (url.pathname === '/pair') {
     const now = Date.now();

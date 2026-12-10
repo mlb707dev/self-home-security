@@ -118,6 +118,26 @@ The home computer fetches everything, so phones never contact these sites.
    **Open this post in …** button: the email's own link to the post, which opens it in the app
    (or on its website). The mailbox and password stay only on the home computer
    (`~/homecam/around-mail.json`); **Stop reading** removes them.
+7. Optional, on a Mac: **Ring Neighbors posts as they happen.** Ring has no public feed and emails
+   Neighbors only as a weekly summary, so the home computer reads the Neighbors website through
+   Safari instead:
+   - Make a separate free Ring account for this (any email; no camera needed). On a phone, install
+     the **Neighbors by Ring** app, sign in with that account and set your home address (the area can
+     only be set in the app). You can delete the app afterwards; the area stays on the account.
+   - On the home computer, sign in to that account on the Neighbors website in Safari and leave the
+     tab open. In Safari → Settings → Advanced tick **Show features for web developers**, then in
+     Settings → **Developer** tick **Allow JavaScript from Apple Events** (on older Safari it is in
+     the Develop menu). macOS asks once whether the app may control Safari: allow it. With that
+     setting on, programs on the computer can act inside Safari's tabs, so keep that Safari for this
+     account only.
+   - Save the website's address, the account's area number and the feed request's query id in
+     `~/homecam/ring-neighbors.json` as `{ "site": "https://…/", "areaId": "…", "hash": "…" }`
+     (all three are in the website's own feed request; ask whoever set the system up).
+   Every 2 minutes the app asks that Safari tab for the newest posts, using Safari's own sign-in (the
+   app never holds the Ring password). Posts show tagged **Ring** with their category and distance;
+   those the neighbor filed under Safety or Crime stay in the feed, and the ones that name a crime
+   or danger buzz phones. If reading fails for 30 minutes (signed out, Safari closed, Ring changed
+   its site), admins get one notice. This is unofficial and may need fixing if Ring changes its site.
 7. Optional: forward local police or city alert texts from your phone (the steps are on the
    setup screen).
 

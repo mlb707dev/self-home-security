@@ -22,6 +22,7 @@ const DIR = process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam');
 const FILE = path.join(DIR, 'around.json');
 const INBOX = path.join(DIR, 'around-inbox.json');
 const mail = require('./around-mail');   // Nextdoor / Ring Neighbors emails (see around-mail.js)
+const ringNb = require('./ring-neighbors');   // Ring Neighbors posts, read through Safari (see ring-neighbors.js)
 const HIST = path.join(DIR, 'around-history.json');
 const PLACES = path.join(DIR, 'around-places.json');   // towns and street names inside the area, from OpenStreetMap   // every post ever seen, kept a year
 const UA = 'self-led-home-security-dashboard (personal home use)';
@@ -63,7 +64,7 @@ const TOPICS = [
 // lost pets or everyday posts). Police, city and CHP posts all stay (missing people, collisions…)
 // except pet and everyday ones. Severe weather, wildfire and quake warnings, texts and the
 // household's own feeds stay.
-const crimeOnly = i => ['news', 'neighbors'].includes(i.kind) ? topicOf(i) === 'Crime'
+const crimeOnly = i => ['news', 'neighbors'].includes(i.kind) ? (i.topic || topicOf(i)) === 'Crime'
   : i.kind === 'official' && i.tag !== 'Fire' && i.tag !== 'Quake' ? !['Pets', 'Community'].includes(topicOf(i)) : true;
 function topicOf(i) {
   if (i.kind === 'alert') return 'Flood & weather';
@@ -340,6 +341,15 @@ async function build() {
   await Promise.all(jobs);
   items.push(...textItems());
   if (cfg.neighbors !== false) items.push(...mail.items());
+  // Ring Neighbors posts carry their map pin: distance from home, and with a drawn area, posts
+  // outside it still show but never buzz phones
+  if (cfg.neighbors !== false) for (const i of ringNb.items()) {
+    if (i.lat != null && cfg.lat != null) {
+      i.detail = `${i.detail ? i.detail + ' · ' : ''}${(dist(cfg.lat, cfg.lon, i.lat, i.lon) / 1.609).toFixed(1)} mi away`;
+      const a = validArea(cfg.area, cfg.lat, cfg.lon); if (a && !inside(a, i.lat, i.lon)) i.quiet = true;
+    }
+    delete i.lat; delete i.lon; items.push(i);
+  }
   // police posts count as inside the area when they name a street in it; with an area drawn, the
   // others still show but never buzz phones set to Key
   const where = nearMatcher(cfg), strict = !!validArea(cfg.area, cfg.lat, cfg.lon);
@@ -400,11 +410,11 @@ function markAlerted(i) { const h = readHist(), k = hkey(i), x = h.find(y => hke
 // (posts saved while news was on stay in the file, but stop showing once news is off).
 const history = () => { const c = readCfg(), terms = [...new Set([...localTerms(c), ...(((readPlaces(c) || {}).towns) || []).map(t => townWord(t).toLowerCase())])], off = { news: !c.news, alert: c.weather === false, official: c.nixle === false, neighbors: c.neighbors === false };
   const strict = !!validArea(c.area, c.lat, c.lon);
-  return readHist().filter(i => !off[i.kind] && !(i.kind === 'news' && !i.near) && isLocal(i, terms, strict) && crimeOnly(i)).map(i => ({ ...i, topic: topicOf(i) })); };   // town-wide news saved earlier stays hidden
+  return readHist().filter(i => !off[i.kind] && !(i.kind === 'news' && !i.near) && isLocal(i, terms, strict) && crimeOnly(i)).map(i => ({ ...i, topic: i.source === "Ring Neighbors" && i.topic ? i.topic : topicOf(i) })); };   // town-wide news saved earlier stays hidden
 
 // Which local posts are worth a phone alert: crime, suspicious activity and danger, any hour.
 // Pet posts (lost / found / missing animals) never alert, unless an animal attacked someone.
-const SAFETY = /\b(burglar\w*|robber\w*|robbed|break[- ]?ins?|broke in(to)?|breaking in(to)?|forced entry|attempted entry|pried|tried (to )?(open\w*|get in)|tried opening|checking (car|door|handle)s?|checking (for )?unlock\w*|unlocked cars?|car doors?|peeking|peeping( tom)?|peered|look(ing|ed) (in|into) (cars?|windows?|vehicles?)|(go|goes|going|went|gone) through (our |my |the |their |people'?s |a )?(cars?|mail|mailbox\w*|vehicles?|packages?)|rummag\w*|pounding on|banging on|hit by (a )?(car|truck|vehicle|driver)|drove off|fled|catalytic|suspicious|prowl\w*|trespass\w*|casing|lurking|stalk\w*|porch pirates?|package (theft|thie\w+|stolen)|mail (theft|thie\w+|stolen)|mailbox\w* (broken|pried|opened|stolen)|stole|stolen|thefts?|thie(f|ves)|steal\w*|car break\w*|smash(ed)? and grab|vandal\w*|graffiti|assault\w*|attack\w*|shooting|shots? fired|gunfire|gunshots?|guns?|armed|weapons?|knife|stabb\w*|carjack\w*|kidnap\w*|abduct\w*|home invasion|intruders?|arrest\w*|wanted|police (activity|chase|pursuit)|pursuit|scam\w*|fraud\w*|arson|hit[- ]and[- ]run|dui|drunk driv\w*|reckless|fire|wildfire|evacuat\w*|shelter in place|lockdown|gas leak|explosion|amber alert|missing (child|person|teen|girl|boy|woman|man)|danger\w*|emergency)\b/i;
+const SAFETY = /\b(burglar\w*|robber\w*|robbed|break[- ]?ins?|broke in(to)?|breaking in(to)?|forced entry|attempted entry|pried|tried (to )?(open\w*|get in)|tried opening|checking (car|door|handle)s?|checking (for )?unlock\w*|unlocked cars?|car doors?|peeking|peeping( tom)?|peered|look(ing|ed) (in|into) (cars?|windows?|vehicles?)|(go|goes|going|went|gone) through (our |my |the |their |people'?s |a )?(cars?|mail|mailbox\w*|vehicles?|packages?)|rummag\w*|pounding on|banging on|hit by (a )?(car|truck|vehicle|driver)|drove off|fled|catalytic|suspicious|prowl\w*|trespass\w*|casing|lurking|stalk\w*|porch pirates?|package (theft|thie\w+|stolen)|mail (theft|thie\w+|stolen)|mailbox\w* (broken|pried|opened|stolen)|stole|stolen|thefts?|thie(f|ves)|steal\w*|car break\w*|smash(ed)? and grab|vandal\w*|graffiti|assault\w*|attack\w*|shooting|shots? fired|gunfire|gunshots?|guns?|armed|weapons?|knife|stabb\w*|carjack\w*|kidnap\w*|abduct\w*|home invasion|intruders?|arrest\w*|wanted|police (activity|chase|pursuit)|pursuit|scam\w*|fraud\w*|arson|hit[- ]and[- ]run|dui|drunk driv\w*|reckless|fire|wildfire|evacuat\w*|shelter in place|lockdown|gas leak|explosion|amber alert|missing (child|person|teen|girl|boy|woman|man)|danger\w*|emergency|called 911|call(ed)? 911|call(ed)? (the )?police|police (were|was) called)\b/i;
 const PET = /\b(lost|found|missing|have you seen)\b[^.!?]{0,40}\b(dogs?|cats?|pupp(y|ies)|kittens?|pets?|parrot|bird|tortoise|rabbit|bunny)\b|\b(dogs?|cats?|pupp(y|ies)|kittens?|pets?)\b[^.!?]{0,40}\b(lost|found|missing|loose|ran away|escaped|reunited)\b/i;
 const VIOLENT = /\b(attack\w*|bit|bitten|maul\w*)\b/i;
 // Why a post would buzz phones, or null: severe weather, an urgent police/city alert, or a report

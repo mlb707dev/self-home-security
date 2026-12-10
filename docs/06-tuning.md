@@ -114,7 +114,8 @@ it and add it again.
 6. **Nextdoor and Ring Neighbors posts** (optional): a separate mailbox gets their emails and the
    home computer reads it ([steps](05-your-own-app.md#set-up-around-you-your-neighborhood-feed)).
    Nextdoor can email crime and safety posts as they happen; Ring only sends a weekly round-up by
-   email, so keep that app's own neighborhood notifications on for those.
+   email. For Ring Neighbors posts as they happen, a Mac can read the Neighbors website through
+   Safari instead ([steps](05-your-own-app.md#set-up-around-you-your-neighborhood-feed)).
 7. **Send a test alert** at the bottom of setup. It appears in the feed and in Alert history, and
    buzzes every phone with neighborhood alerts on.
 
