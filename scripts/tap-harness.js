@@ -3,7 +3,7 @@
 // tap paths can be replayed in a browser: node scripts/tap-harness.js [port], then open
 // http://localhost:<port>/?scenario=<name>. The page reports where it ended up to /result, which
 // /results returns. Scenarios set up the phone side (the worker's note, a pending server tap, an
-// unseen alert) the way an iPhone leaves them.
+// unseen alert, which must only be offered as a bar on the dashboard) the way an iPhone leaves them.
 const http = require('http'), fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', 'dashboard');
 const PORT = +process.argv[2] || 8099;
@@ -40,7 +40,7 @@ const PROBE = `<script>(function(){
   addEventListener('unhandledrejection', e => rec('reject', String(e.reason && e.reason.message || e.reason)));
   const rs = history.replaceState.bind(history); history.replaceState = (a, b, u) => { rec('replace', String(u)); return rs(a, b, u); };
   const txt = sel => { const e = document.querySelector(sel); return e ? e.textContent.trim().slice(0, 80) : null; };
-  const done = () => fetch('/result', { method: 'POST', body: JSON.stringify({ sc, log, end: { hash: location.hash, camPage: txt('.camhead h3'), player: txt('#vtitle'), card: txt('#alertcard'), section: txt('h2.sec'), liveBtn: txt('#golive') } }) });
+  const done = () => fetch('/result', { method: 'POST', body: JSON.stringify({ sc, log, end: { hash: location.hash, camPage: txt('.camhead h3'), player: txt('#vtitle'), card: txt('#alertcard'), section: txt('h2.sec'), liveBtn: txt('#golive'), bar: txt('#inalert.show') } }) });
   setTimeout(done, +(q.get('wait') || 12000));
 })();</script>`;
 http.createServer((req, res) => {

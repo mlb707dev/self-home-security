@@ -2287,13 +2287,16 @@ async function takePendingAlert(why) {
   } catch {}
   if (!got) try { const j = await (await fetch('/api/tapped', { cache:'no-store' })).json(); if (j && j.url) { got = j.url; how = 'server'; } } catch {}
   else fetch('/api/tapped', { cache:'no-store' }).catch(() => {});   // clear the copy there too
-  // Neither arrived (on iPhone a notification tapped while the app is closed starts it with no word
-  // of which one, even hours later): open this person's newest alert that reached their phone and
-  // they have not opened yet (the home computer keeps who got and who opened each, 12 h). Opening
-  // marks it, so each alert takes over the app once at most. A real tap in the last 20 s wins.
-  if (!got && (why === 'visible' || why === 'late' || why === 'start') && Date.now() - alertOpenedAt > 20e3) try {
-    const j = await (await fetch('/api/alerts/unseen', { cache:'no-store' })).json();
-    if (j && j.alert) { got = '/#/alert/' + j.alert.id; how = 'unseen'; }
+  // Neither arrived: the app was opened from its icon, so it stays on the dashboard. (Every real tap
+  // in the tap log came with the worker's note or the home computer's copy; guessing "the newest
+  // unseen alert" opened recordings when the owner only opened the app.) This person's newest alert
+  // they have not opened, under 12 h, is offered as a bar instead, once per alert on this phone.
+  if (!got && (why === 'late' || why === 'start') && Date.now() - alertOpenedAt > 20e3) try {
+    const j = await (await fetch('/api/alerts/unseen', { cache:'no-store' })).json(), a = j && j.alert;
+    if (a && localStorage.getItem('hcUnseenOffered') !== a.id) {
+      localStorage.setItem('hcUnseenOffered', a.id); how = 'offered';
+      inAppAlert({ url: '/#/alert/' + a.id, title: a.title || 'Alert', body: 'Not opened yet · ' + new Date(a.at).toLocaleTimeString([], { hour:'numeric', minute:'2-digit' }) });
+    }
   } catch {}
   tapDiag(why || 'check', { how: how || 'none', got: got || '' });
   if (!got) return false;
