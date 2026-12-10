@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const https = require('https');
 
 const DIR = process.env.HOMECAM_DIR || path.join(os.homedir(), 'homecam');
 const CONF = path.join(DIR, 'cloud.json');
@@ -63,7 +64,7 @@ const CHUNK = 4 << 20, yieldNow = () => new Promise(r => setImmediate(r));
 async function shaBig(b) { const h = crypto.createHash('sha256'); for (let i = 0; i < b.length; i += CHUNK) { h.update(b.subarray(i, i + CHUNK)); await yieldNow(); } return h.digest('hex'); }
 const enc = s => encodeURIComponent(s).replace(/[!'()*]/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase());
 const hmac = (k, s) => crypto.createHmac('sha256', k).update(s).digest();
-async function s3(method, objKey, body, ms, query) {
+async function s3(method, objKey, body, ms, query, pace) {
   const c = conf(); if (!c) throw new Error('cloud backup not set up');
   const region = c.region || 'auto';
   const u = new URL(c.endpoint.replace(/\/+$/, '') + '/' + encodeURIComponent(c.bucket) + '/' + objKey.split('/').map(encodeURIComponent).join('/'));
@@ -79,9 +80,39 @@ async function s3(method, objKey, body, ms, query) {
   const kSig = hmac(hmac(hmac(hmac('AWS4' + c.secretAccessKey, day), region), 's3'), 'aws4_request');
   headers.authorization = `AWS4-HMAC-SHA256 Credential=${c.accessKeyId}/${scope}, SignedHeaders=${signed.join(';')}, Signature=${hmac(kSig, sts).toString('hex')}`;
   delete headers.host;
-  const r = await fetch(u, { method, headers, body: body || undefined, signal: AbortSignal.timeout(Math.round(ms || 120e3)) });
+  const r = pace && method === 'PUT' && body && body.length > 512 << 10 ? await pacedPut(u, headers, body)
+    : await fetch(u, { method, headers, body: body || undefined, signal: AbortSignal.timeout(Math.round(ms || 120e3)) });
   if (!r.ok && !(method === 'DELETE' && r.status === 404)) throw new Error(`${method} ${r.status} ${(await r.text().catch(() => '')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)}`);
   return r;
+}
+
+// Backup uploads are paced so they never fill the home's upload: at full speed a burst of new
+// recordings starved the phone's live view and playback, and the doorbell dropped itself to
+// 640x360 at 6 frames a second while sending to its own cloud. While someone is watching (live
+// view or a recording, `watching()`), backup slows to a quarter of that, never stops.
+const UP_KBPS = () => Math.max(300, +(process.env.HOMECAM_CLOUD_UPLOAD_KBPS || 2000));
+let watchingUntil = 0;
+function watching() { watchingUntil = Date.now() + 30e3; }
+function pacedPut(u, headers, body) {
+  return new Promise((resolve, reject) => {
+    const req = https.request(u, { method: 'PUT', headers: { ...headers, 'content-length': body.length } }, res => {
+      const parts = []; res.on('data', d => parts.push(d));
+      res.on('end', () => resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, text: async () => Buffer.concat(parts).toString() }));
+      res.on('error', reject);
+    });
+    req.setTimeout(90e3, () => req.destroy(new Error('upload stalled')));   // no progress, not total time: a paced clip takes minutes
+    req.on('error', reject);
+    const SLICE = 64 << 10; let off = 0;
+    const next = () => {
+      if (req.destroyed) return;
+      if (off >= body.length) return req.end();
+      const part = body.subarray(off, off + SLICE); off += part.length;
+      const rate = UP_KBPS() * 125 * (Date.now() < watchingUntil ? 0.25 : 1);   // bytes a second
+      const go = () => setTimeout(next, part.length / rate * 1000);
+      if (req.write(part)) go(); else req.once('drain', go);
+    };
+    next();
+  });
 }
 
 // A link anyone can open, for one object, until it expires (S3 query-string signature, at most
@@ -147,7 +178,7 @@ async function put(id, r, cls) {
     throw new Error(`cloud backup is at its ${CAP_GB} GB ceiling: new clips are not being sent`);
   }
   // Long recordings run past 150 MB: allow time for the size (at least ~1.2 Mbit/s), not a flat 2 minutes.
-  await s3('PUT', objKey, body, Math.round(Math.min(30 * 60e3, Math.max(120e3, body.length / 150))));
+  await s3('PUT', objKey, body, Math.round(Math.min(30 * 60e3, Math.max(120e3, body.length / 150))), null, true);
   ledger[objKey] = { size: body.length, at: Date.now(), camera: r.camera, start: r.start, cls };
   saveLedger(); sent++; lastUpload = Date.now();
 }
@@ -327,7 +358,7 @@ async function backupSettings(force) {
   if (!force && hash === state.settingsHash && Date.now() - (state.settingsAt || 0) < 7 * 864e5) return null;
   const zip = await new Promise((ok, no) => require('zlib').gzip(Buffer.from(JSON.stringify({ v: 1, at: Date.now(), files })), (e, b) => e ? no(e) : ok(b)));
   const body = await encrypt(zip, 'settings'), d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  for (const k of ['settings/latest.hcs', `settings/${day}.hcs`]) { await s3('PUT', k, body, 300e3); ledger[k] = { size: body.length, at: Date.now(), cls: 'settings' }; }
+  for (const k of ['settings/latest.hcs', `settings/${day}.hcs`]) { await s3('PUT', k, body, 300e3, null, true); ledger[k] = { size: body.length, at: Date.now(), cls: 'settings' }; }
   saveLedger();
   Object.assign(state, { settingsHash: hash, settingsAt: Date.now(), settingsError: null }); saveState();
   return { files: Object.keys(files).length, bytes: body.length };
@@ -413,5 +444,5 @@ function applyPending() {
   return true;
 }
 
-module.exports = { start, kick, status, configure, recoveryKey, encrypt, s3, backedUp, share, shares, unshare,
+module.exports = { start, kick, watching, status, configure, recoveryKey, encrypt, s3, backedUp, share, shares, unshare,
   list, get, decrypt, clipStream, hasClip, fetchThumb, backupSettings, kit, parseKit, markKitSaved, useKit, restore, applyPending, SETTINGS_FILES };

@@ -73,6 +73,7 @@ Offsite comes **first**: every clip is sent the moment it lands on the camera co
 - `thumb/<id>.hce`: each backed-up clip's picture for the Activity list, removed with its last clip copy.
 - `settings/latest.hcs` (plus a dated copy kept 30 days): the app's settings, people and their sign-in links, phones' notification subscriptions, Around you, alert and outage history, and the list of recordings. Sent hourly when something changed (or **Back up settings now**). Never the camera hub's own login, since a new hub has its own.
 - **Encrypted on the computer** (AES-256-GCM) before upload, so the provider only stores ciphertext. The key lives on the camera computer. Without it, nobody can open the backups.
+- **Paced, so it never fills your internet upload.** Clips go out at about 2 Mbit/s (`cloudUploadKbps` in [tuning](06-tuning.md)), and at a quarter of that while someone is watching live or playing a recording. Sending at full speed right after motion made live view and playback stall on the phone, and Wi-Fi cameras that also send to their maker's cloud (Ring, for one) dropped their own picture to low resolution. Set it to roughly a third of your measured upload speed.
 - **100 GB ceiling.** If the next upload would cross it, sending stops and the owner gets one notification; nothing is deleted early.
 - Works with any S3-compatible storage (R2, Backblaze B2, S3). No extra software to install.
 

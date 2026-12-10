@@ -20,7 +20,7 @@ const TUNING = {
   computerCacheDays: ['HOMECAM_CACHE_DAYS', 1, 90], computerCacheGB: ['HOMECAM_CACHE_GB', 1, 500],
   computerCacheDaysWithDrive: ['HOMECAM_DRIVE_CACHE_DAYS', 1, 30], computerCacheGBWithDrive: ['HOMECAM_DRIVE_CACHE_GB', 1, 100],
   plainMotionMaxMinutes: ['HOMECAM_RECORD_PLAIN_MIN', 1, 10], personMaxMinutes: ['HOMECAM_RECORD_MAX_MIN', 1, 30],
-  recordingKbps: ['HOMECAM_RECORD_BITRATE', 500, 8000],
+  recordingKbps: ['HOMECAM_RECORD_BITRATE', 500, 8000], cloudUploadKbps: ['HOMECAM_CLOUD_UPLOAD_KBPS', 300, 100000],
 };
 try {
   const t = JSON.parse(fs.readFileSync(path.join(HOME, 'homecam', 'tuning.json'), 'utf8'));
@@ -619,6 +619,7 @@ http.createServer(async (req, res) => {
   }
   const cl = /^\/clip\/(\d{5,30})$/.exec(url.pathname);
   if (cl && labeler) {
+    cloud.watching();   // the phone gets the upload first; backup slows meanwhile
     // Served from the local cache with byte ranges (iPhone needs them); a clip that is
     // still downloading streams as its bytes arrive.
     try {
@@ -639,11 +640,13 @@ http.createServer(async (req, res) => {
   if (lw && req.method === 'POST') return json(res, 200, { warming: await warmCamera(lw[1], 15e3) });
   const lf = /^\/live\/([\w-]{1,40})\/stream\.mp4$/.exec(url.pathname);
   if (lf && livestream) {
+    cloud.watching(); const wt = setInterval(() => cloud.watching(), 10e3); res.on('close', () => clearInterval(wt));
     try { return await livestream.pipe(live.connect, lf[1], res, err => { if (err) console.log(new Date().toISOString(), 'live-direct', lf[1], err.slice(0, 200)); }); }
     catch (e) { console.log(new Date().toISOString(), 'live-direct', lf[1], String(e.message || e).slice(0, 200)); res.writeHead(503); return res.end('live unavailable'); }
   }
   const lv = /^\/live\/([\w-]{1,40})\/(index\.m3u8|s\d{5}\.ts)$/.exec(url.pathname);
   if (lv && livestream) {
+    cloud.watching();
     try {
       const f = await livestream.file(live.connect, lv[1], lv[2]);
       res.writeHead(200, { 'content-type': lv[2].endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t', 'cache-control': 'no-store' });

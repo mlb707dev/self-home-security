@@ -76,6 +76,7 @@ computer). Values outside the allowed range are moved to the nearest end of it.
 | `plainMotionMaxMinutes` | 5 | 1-10 | Longest recording when no person is in view. |
 | `personMaxMinutes` | 10 | 1-30 | Longest recording while a person is in view; a new one starts if they stay. |
 | `recordingKbps` | 3000 | 500-8000 | Recording quality. 3000 suits 1080p; lower saves space and upload. |
+| `cloudUploadKbps` | 2000 | 300-100000 | Pace of the offsite backup, in kbit/s (a quarter of it while someone is watching). About a third of your upload speed leaves room for live view and the cameras. |
 
 ## Your own look
 
