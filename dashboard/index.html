@@ -2272,10 +2272,17 @@ async function takePendingAlert(why) {
   // Neither arrived (on iPhone the worker's tap handling doesn't always run): if an alert reached the
   // phones while the app was away, opening the app now is almost always that alert's tap, so open it.
   // Never when a tap already opened something in the last 20 s: the real tap wins over a guess.
+  // Up to an hour old it opens straight away (a cold start from a notification tapped 39 minutes
+  // later reached the worker with no tap at all). Older, up to 12 h, it is offered in the alert bar
+  // instead, once per alert, so a plain visit to the app is never taken over.
   if (!got && (why === 'visible' || why === 'late' || why === 'start') && Date.now() - alertOpenedAt > 20e3) try {
     const away = +localStorage.getItem('hcAway') || 0;
-    { const a = (await loadAlerts()).find(x => !x.held && x.kind !== 'test' && (away ? x.at > away && Date.now() - x.at < 15 * 60e3 : Date.now() - x.at < 3 * 60e3));   // no record of leaving yet: only a fresh alert
-      if (a) { got = '/#/alert/' + a.id; how = 'newest'; } }
+    const a = (await loadAlerts()).find(x => !x.held && x.kind !== 'test' && (away ? x.at > away && Date.now() - x.at < 12 * 3600e3 : Date.now() - x.at < 3 * 60e3));   // no record of leaving yet: only a fresh alert
+    if (a && Date.now() - a.at < 60 * 60e3) { got = '/#/alert/' + a.id; how = 'newest'; }
+    else if (a && localStorage.getItem('hcOffered') !== a.id) {
+      localStorage.setItem('hcOffered', a.id); how = 'offered';
+      inAppAlert({ title: a.title, body: ago(a.at), url: '/#/alert/' + a.id });
+    }
   } catch {}
   tapDiag(why || 'check', { how: how || 'none', got: got || '' });
   if (!got) return false;
