@@ -58,7 +58,8 @@ function queryJs(areaId, hash) {
 const runSafari = (js, site) => new Promise((resolve, reject) => {
   fs.writeFileSync(JSFILE, js, { mode: 0o600 });
   execFile('osascript', ['-e', SCRIPT, JSFILE, site], { timeout: 45e3, maxBuffer: 8 << 20 }, (e, out, err) => {
-    if (e) return reject(new Error(String(err || e.message).replace(/\s+/g, ' ').trim().slice(0, 200)));
+    if (e) { const why = String(err || '').replace(/\s+/g, ' ').trim() || (e.killed ? 'Safari did not answer in time' : 'osascript exit ' + e.code);
+      return reject(new Error(/-1743|not allowed to send apple events|not authori[sz]ed/i.test(why) ? 'macOS has not allowed the app to control Safari (Privacy & Security → Automation)' : why.slice(-200))); }
     resolve(String(out));
   });
 });
