@@ -81,14 +81,23 @@ function afterSecs(name, doorbell) {
 
 // Linked cameras ("also record" in Camera settings) start with the camera that saw the event and
 // keep recording as long as it does. A linked recording never starts further links.
-function startLinked(name) {
+// Battery cameras are woken for a link only when it matters: a doorbell press, or a person seen
+// by the camera that started it (checked every second below). Waking them for every plain motion
+// on a busy wired camera (cars passing) ran them down: one battery camera was woken about 100
+// times a week while seeing motion of its own 5 times.
+const battery = new Set();   // ids of battery cameras (filled in attach())
+function startLinked(name, kind, onlyBattery) {
   let also = []; try { also = camsettings.get(name).also || []; } catch {}
-  for (const n of also) { const d = byName.get(n); if (d && n !== name) begin(d, 'linked', name); }
+  for (const n of also) {
+    const d = byName.get(n); if (!d || n === name) continue;
+    const bat = battery.has(d.id);
+    if (onlyBattery ? bat : (!bat || kind === 'ding')) begin(d, 'linked', name);
+  }
 }
 
 async function begin(dev, kind, source, prev) {
   const id = dev.id, name = dev.name;
-  if (kind !== 'linked') startLinked(name);
+  if (kind !== 'linked') startLinked(name, kind);
   const cur = active.get(id);
   if (cur) { cur.until = Math.max(cur.until, Date.now() + afterSecs(name, kind === 'ding') * 1000); if (kind === 'ding') cur.kind = 'ding'; return; }
   if (!wants(name)) return;
@@ -136,6 +145,7 @@ async function begin(dev, kind, source, prev) {
 setInterval(() => {
   for (const rec of active.values()) {
     if (!rec.proc || rec.stopping) continue;
+    if (!rec.source && !rec.batteryLinked && rec.kind !== 'ding' && rec.lastPerson && rec.lastPerson >= rec.trigger) { rec.batteryLinked = true; startLinked(rec.name, rec.kind, true); }   // a person: now wake linked battery cameras
     if (rec.source && [...active.values()].some(r => r.name === rec.source && !r.stopping)) continue;   // linked: wait for the camera that saw it
     if (!rec.firstData && Date.now() - rec.trigger > 60e3) { rec.stopping = true; try { rec.proc.kill('SIGKILL'); } catch {} continue; }   // camera never woke
     const person = rec.lastPerson && Date.now() - rec.lastPerson < PERSON_HOLD;
@@ -213,6 +223,7 @@ async function attach() {
     const dev = sm.getDeviceById(id);
     if (!dev || !(dev.interfaces || []).includes('VideoCamera')) continue;
     byName.set(dev.name, dev);
+    if (isBattery(c, id)) battery.add(id); else battery.delete(id);
     if ((dev.interfaces || []).includes('MotionSensor')) listeners.push(sm.listenDevice(id, 'MotionSensor', (src, details, data) => {
       const rec = active.get(id);
       if (data) { if (!rec && hooks.onMotion) { try { hooks.onMotion(dev.name); } catch {} } if (rec) rec.motion = true; begin(dev, 'motion'); }

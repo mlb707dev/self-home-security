@@ -228,12 +228,12 @@ if (livestream && labeler && process.env.HOMECAM_LABELS !== 'readonly') livestre
 // Fast alerts come from the recorder: a doorbell press the instant it happens, and people or
 // animals from the live picture while the clip is still recording (see fastLook below).
 if (labeler && process.env.HOMECAM_LABELS !== 'readonly') recorder.start(live.connect, camsettings, labeler.addOwn, {
-  onDing: name => (warmCamera(name, 60e3), notify('doorbell', { title: `🔔 Doorbell at ${name}`, body: 'Someone is at the door · tap to see', url: camUrl(name), tag: 'door-' + name }, 'door|' + name, 20e3, name)),
+  onDing: name => (warmCamera(name, 60e3, true), notify('doorbell', { title: `🔔 Doorbell at ${name}`, body: 'Someone is at the door · tap to see', url: camUrl(name), tag: 'door-' + name }, 'door|' + name, 20e3, name)),
   onFrame: (name, jpg, rec) => fastLook(name, jpg, rec),
   // Motion alerts go out the moment the camera reports it (the log check below is the backstop),
   // and the camera's live picture starts warming so a tap on the alert opens straight away.
   onMotion: name => { if (camsettings.get(name).show.motion === false || !push.count()) return;
-    warmCamera(name, 60e3); notify('motion', { title: `🏃 Motion at ${name}`, body: 'Tap to see', url: camUrl(name), tag: 'motion-' + name }, 'motion|' + name, 5 * 60e3, name); },
+    warmCamera(name, 60e3, true); notify('motion', { title: `🏃 Motion at ${name}`, body: 'Tap to see', url: camUrl(name), tag: 'motion-' + name }, 'motion|' + name, 5 * 60e3, name); },
 });
 // Copy downloaded clips to the external drive (if plugged in and set up) every 5 minutes.
 if (labeler) { const sweep = () => archive.sweep(labeler.clips(), labeler.cachedPath, labeler.thumbPath)
@@ -1112,10 +1112,27 @@ function notify(kind, msg, coolKey, coolMs, camera, extra) {
 }
 // Start waking a camera before the viewer arrives (see livestream.js). Battery cameras that
 // are low are left asleep: a few seconds' wait is better than a flat camera.
-async function warmCamera(by, ms) {
+// Battery levels once an hour, a year, in ~/homecam/battery-history.json ({ camera: [[time, %], ...] }):
+// tells this app's wake-ups apart from short winter days on solar charging.
+const BATTERY_FILE = path.join(HOME, 'homecam', 'battery-history.json');
+async function sampleBatteries() {
+  if (!live) return;
+  const devs = await live.devices().catch(() => []); if (!devs.length) return;
+  let h = {}; try { h = JSON.parse(fs.readFileSync(BATTERY_FILE, 'utf8')); } catch {}
+  const now = Date.now();
+  for (const d of devs) {
+    if (typeof d.battery !== 'number') continue;
+    h[d.name] = [...(h[d.name] || []).filter(x => now - x[0] < 365 * 864e5), [now, d.battery]];
+  }
+  try { fs.writeFileSync(BATTERY_FILE + '.tmp', JSON.stringify(h)); fs.renameSync(BATTERY_FILE + '.tmp', BATTERY_FILE); } catch {}
+}
+setTimeout(sampleBatteries, 5 * 60e3); setInterval(sampleBatteries, 36e5);
+// fromAlert: warming ahead of an alert's tap. Never for battery cameras: the recording already has
+// the camera streaming, and holding it open another minute only costs battery.
+async function warmCamera(by, ms, fromAlert) {
   if (!livestream || !live) return false;
   const d = (await live.devices().catch(() => [])).find(x => x.id === by || x.name === by);
-  if (!d || d.online === false || (d.battery != null && d.battery < 30)) return false;
+  if (!d || d.online === false || (d.battery != null && (fromAlert || d.battery < 30))) return false;
   livestream.warm(live.connect, d.id, ms).catch(e => console.log(new Date().toISOString(), 'live-warm', d.name, String(e.message || e).slice(0, 120)));
   return true;
 }
@@ -1140,7 +1157,7 @@ async function fastLook(name, jpg, rec) {
     if (best < opt.strong && rec.hits[kind] < 2) continue;
     (rec.alerted = rec.alerted || {})[kind] = true;
     FAST.set(kind + '|' + name, Date.now());
-    if (kind === 'person') warmCamera(name, 60e3);   // a tap on the alert lands on a picture already moving
+    if (kind === 'person') warmCamera(name, 60e3, true);   // a tap on the alert lands on a picture already moving
     notify(kind, { title: `${NAMES[kind][0]} ${NAMES[kind][1]} at ${name}`, body: 'Now · tap to watch live', url: camUrl(name), tag: kind + '-' + name }, kind + '|' + name, 2 * 60e3, name);
   }
 }

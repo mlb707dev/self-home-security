@@ -39,6 +39,12 @@ computer.
   camera's own motion alert arrives.
 
 **A battery camera drains fast**
+- Already built in: a battery camera in another camera's **Also record** is woken only for a doorbell
+  press or once a person is seen, never for plain motion (a busy wired camera seeing passing cars
+  woke a linked battery camera about 100 times a week). Alerts never hold a battery camera's live
+  picture open ahead of the tap.
+- Battery levels are logged hourly in `~/homecam/battery-history.json` (a year): compare the daily
+  drop before and after a change, and against short winter days on solar charging.
 - Turn off **Record on this computer** for it, or remove it from other cameras' **Also record**.
 - Shorter **After the event** (5 or 10 s).
 - Plain motion recordings stop at 5 minutes by themselves; only a person in view keeps one going.
