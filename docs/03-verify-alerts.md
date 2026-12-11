@@ -56,7 +56,8 @@ Every camera alert names its camera in the title ("🔔 Doorbell at Porch", "�
 
 Linked cameras (Camera settings → also record) each get their own card in Recent activity at the same time; the linked one says which camera's motion started it. Searches and filters show a match's linked recordings with it.
 
-This works whether the app was closed or already open in the background. Opening the app from its
+This works whether the app was closed or already open in the background. While a tapped alert is being looked up, the
+screen says "Opening alert…" instead of showing the dashboard. Opening the app from its
 icon always lands on the dashboard. If you have an alert from the past 12 hours that you have not
 opened yet, a small bar at the top says so: tap **View** to open it, or × to dismiss. It is offered
 once per alert on each phone, and opening an alert (from a tap or from Alert history) marks it opened.

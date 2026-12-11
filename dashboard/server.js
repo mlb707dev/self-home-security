@@ -179,7 +179,7 @@ const TAPPED = new Map();   // person -> the notification they just tapped ({ ur
 const TAP_LOG = path.join(HOME, 'homecam', 'tap-diag.log');
 // one line per step, newest 300 kept; only on this computer
 function tapLog(me, ev, j) {
-  const x = {}; for (const k of ['url', 'hash', 'how', 'standalone', 'visible', 'clients', 'view', 'route', 'v', 'got']) if (j && j[k] != null) x[k] = String(j[k]).slice(0, 80);
+  const x = {}; for (const k of ['url', 'hash', 'how', 'standalone', 'visible', 'clients', 'view', 'route', 'v', 'got', 'id', 'ok', 'player', 'vready', 'verr', 'vt', 'live', 'hidden', 'try']) if (j && j[k] != null) x[k] = String(j[k]).slice(0, 80);
   try {
     let lines = []; try { lines = fs.readFileSync(TAP_LOG, 'utf8').split('\n').filter(Boolean).slice(-299); } catch {}
     lines.push(`${new Date().toISOString()} ${(me && me.name) || '?'} ${ev} ${JSON.stringify(x)}`);

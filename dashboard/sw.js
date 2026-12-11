@@ -24,10 +24,11 @@ self.addEventListener('notificationclick', e => {
   const tell = n => fetch('/api/tapped', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: rel, clients: n }) }).catch(() => {});
   const note = caches.open('hc-open').then(c => c.put('/pending-open', new Response(JSON.stringify({ url, at: Date.now() })))).catch(() => {});
   e.waitUntil(note.then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true })).then(async list => {
-    await tell(list.length);   // the home computer keeps the tap too, for the page to ask about
-    // The app is already open (often in the background): tell it what to open, then bring it
-    // forward. iPhone web apps can't be navigated from here, so the page does it itself.
-    for (const c of list) if (c.url.startsWith(self.location.origin)) { c.postMessage({ open: url }); return c.focus().catch(() => self.clients.openWindow(url)); }
-    return self.clients.openWindow(url);
+    // The app is already open (often in the background): tell it what to open first, then the home
+    // computer (which keeps the tap too, for the page to ask about), then bring it forward. iPhone
+    // web apps can't be navigated from here, so the page does it itself.
+    const told = tell(list.length);
+    for (const c of list) if (c.url.startsWith(self.location.origin)) { c.postMessage({ open: url }); await c.focus().catch(() => self.clients.openWindow(url)); return told; }
+    await self.clients.openWindow(url); return told;
   }));
 });

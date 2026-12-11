@@ -204,6 +204,9 @@
   .ptr { position:fixed; left:50%; top:calc(8px + env(safe-area-inset-top)); z-index:70; transform:translate(-50%, -60px); background:var(--card); border:1px solid var(--line); color:var(--text); border-radius:999px; padding:7px 14px; font-size:13px; font-weight:600; box-shadow:0 6px 20px rgba(0,0,0,.4); pointer-events:none; transition:transform .15s; white-space:nowrap; }
   .ptr.busy { transform:translate(-50%, 0); }
   .savebar { position:sticky; bottom:0; padding:10px 0 calc(10px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, var(--bg) 30%); }
+  .opening { position:fixed; inset:0; z-index:140; background:var(--bg, #000); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; color:var(--mid); font-size:15px; }
+  .opening .spin { width:28px; height:28px; border:3px solid rgba(255,255,255,.15); border-top-color:var(--blue); border-radius:50%; animation:opspin .8s linear infinite; }
+  @keyframes opspin { to { transform:rotate(360deg); } }
 </style>
 </head>
 <body>
@@ -2269,6 +2272,15 @@ function inAppAlert(p) {
   try { navigator.vibrate && navigator.vibrate(80); } catch {}
 }
 function tapDiag(ev, x) { try { fetch('/api/tapdiag', { method:'POST', keepalive:true, headers:{ 'content-type':'application/json' }, body: JSON.stringify({ ev, hash: location.hash, standalone: isStandalone(), visible: !document.hidden, view: S.view, route: route(), ...(x || {}) }) }).catch(() => {}); } catch {} }
+// While a tapped alert is being looked up, cover the dashboard so the first thing seen is not the
+// home screen (the lookup and the camera page take a few seconds after the app comes forward).
+let openingTimer = 0;
+function openingShow() {
+  let el = document.getElementById('opening');
+  if (!el) { el = document.createElement('div'); el.id = 'opening'; el.className = 'opening'; el.innerHTML = '<div class="spin"></div><div>Opening alert…</div>'; el.onclick = openingHide; document.body.appendChild(el); }
+  clearTimeout(openingTimer); openingTimer = setTimeout(openingHide, 10e3);
+}
+function openingHide() { clearTimeout(openingTimer); const el = document.getElementById('opening'); if (el) el.remove(); }
 function openFromAlert(u) {
   if (!/^https?:/.test(u)) u = location.origin + (u.startsWith('/') ? '' : '/') + u;
   if (u === lastAlertUrl && Date.now() - alertOpenedAt < 120e3) return;   // the same tap can arrive by several routes
@@ -2465,7 +2477,7 @@ function hashView() {
   const h = location.hash, m = /^#\/alert\/([a-f0-9]{6,20})$/.exec(h);
   if (h === '#/around' || h === '#/alerts' || m) history.replaceState(null, '', location.pathname); else return false;
   if (m) { lastAlertUrl = location.origin + '/' + h; alertOpenedAt = Date.now(); }   // the same alert from the worker's note is not opened twice
-  if (h === '#/around') openAround(); else if (h === '#/alerts') openAlerts(); else loadAlerts(m[1]).then(l => showAlert(l[0]));
+  if (h === '#/around') openAround(); else if (h === '#/alerts') openAlerts(); else { openingShow(); loadAlerts(m[1]).then(l => showAlert(l[0])).finally(openingHide); }
   return true;
 }
 $('home').onclick = goHome; $('home').onkeydown = e => { if (e.key === 'Enter') goHome(); };
