@@ -210,7 +210,12 @@ const ringNeighbors = require('./ring-neighbors');   // Ring Neighbors posts thr
 let ringProblem = null;   // set once push is ready: one notice when reading has failed for 30 minutes
 if (process.env.HOMECAM_RING_NEIGHBORS !== '0') ringNeighbors.start(() => around.feed(true).catch(() => {}), msg => ringProblem && ringProblem(msg));
 const push = require('./push');
-ringProblem = msg => { const n = newAlert('system', { title: 'Ring Neighbors posts paused', body: 'The home computer cannot read Ring Neighbors: ' + msg + '. Open Safari on the home computer and check it is signed in to Ring.', tag: 'system-ring-neighbors', urgency: 'normal' }); logAlert(n.a); push.send('system', n.msg, pushContact()).then(r => settleAlert(n.a, r.sent, r.to)).catch(() => {}); };
+// One notice per outage: a restart (each update) forgot it had already told the phones, so the same
+// problem buzzed again 30 minutes after every restart. Quiet while an earlier notice stands and
+// reading has not worked since; a fresh outage after a good read is announced again.
+ringProblem = msg => { const prev = ALERTS.find(x => x.kind === 'system' && x.title === 'Ring Neighbors posts paused');
+  if (prev && Date.now() - prev.at < 2 * 864e5 && !((ringNeighbors.status().lastOk || 0) > prev.at)) return;
+  const n = newAlert('system', { title: 'Ring Neighbors posts paused', body: 'The home computer cannot read Ring Neighbors: ' + msg + '. Open Safari on the home computer and sign in to Ring again (Ring may ask to verify the account).', tag: 'system-ring-neighbors', urgency: 'normal' }); logAlert(n.a); push.send('system', n.msg, pushContact()).then(r => settleAlert(n.a, r.sent, r.to)).catch(() => {}); };
 let labeler = null, livestream = null, talk = null;
 if (live) { try { livestream = require('./livestream'); talk = require('./talk'); } catch {} }
 if (live && live.setBusy) live.setBusy(id => (livestream && livestream.streaming(id)) || recorder.recording().includes(id), id => livestream ? livestream.frame(id) : null);
