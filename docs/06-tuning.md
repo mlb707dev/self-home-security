@@ -43,6 +43,11 @@ computer.
   press or once a person is seen, never for plain motion (a busy wired camera seeing passing cars
   woke a linked battery camera about 100 times a week). Alerts never hold a battery camera's live
   picture open ahead of the tap.
+- Check the camera maker's own app for a linked-cameras setting (Ring: the camera's **Linked
+  Devices**). It wakes the linked cameras on every motion at the first camera, cars included, and
+  this app cannot see or limit it. In the hub's event history those recordings show as
+  `on_demand_link`. If you use this app's **Also record**, turn the maker's version off for battery
+  cameras: one busy doorbell woke two battery cameras 80 to 160 times a day this way.
 - Battery levels are logged hourly in `~/homecam/battery-history.json` (a year): compare the daily
   drop before and after a change, and against short winter days on solar charging.
 - Turn off **Record on this computer** for it, or remove it from other cameras' **Also record**.
