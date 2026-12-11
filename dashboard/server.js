@@ -726,7 +726,7 @@ http.createServer(async (req, res) => {
     const who = String(me.id || me.email || 'me');
     if (req.method === 'POST') return body(req, 600, j => {
       const u = String((j && j.url) || '');
-      if (/^\/#\/(alert\/[a-f0-9]{6,20}|around|alerts)$/.test(u)) TAPPED.set(who, { url: u, at: Date.now() });
+      if (/^\/#\/(alert\/[a-f0-9]{6,20}(\/(doorbell|person|vehicle|animal|motion)\/\d{12,14}\/[^/]{1,120})?|around|alerts)$/.test(u)) TAPPED.set(who, { url: u, at: Date.now() });
       tapLog(me, 'worker-click', { url: u, clients: j && j.clients }); json(res, 200, { ok: true });
     });
     const t = TAPPED.get(who); TAPPED.delete(who);
@@ -1095,7 +1095,10 @@ function settleAlert(a, sent, to) {
 function newAlert(kind, msg, camera, extra) {
   const a = { id: crypto.randomBytes(5).toString('hex'), at: Date.now(), kind, title: msg.title, body: msg.body, camera: camera || null,
     clip: (extra && extra.clip) || null, link: (extra && extra.link) || null, url: msg.url || '/', info: (extra && extra.info) || undefined };
-  return { a, msg: { ...msg, url: '/#/alert/' + a.id } };
+  // A camera alert's link also carries what the page needs to open it at once (kind, time, camera),
+  // so a tap goes straight to the camera instead of waiting on a lookup here first.
+  const fast = a.camera && ['doorbell', 'person', 'vehicle', 'animal', 'motion'].includes(kind) ? `/${kind}/${a.at}/${encodeURIComponent(a.camera)}` : '';
+  return { a, msg: { ...msg, url: '/#/alert/' + a.id + fast } };
 }
 // The clip an alert was about: its own, or this camera's clip nearest the alert time.
 function alertClip(a, events) {

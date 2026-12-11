@@ -28,6 +28,8 @@ const DEVICES = [
 ];
 let tapped = null, results = [], opened = {};
 const scen = {};   // scenario -> server side setup
+// The link a notification carries: plain, or (fast=1) with kind, time and camera as the home computer now sends.
+const linkFor = (id, fast) => { const a = ALERTS.find(x => x.id === id); return '/#/alert/' + id + (fast && a && a.camera ? `/${a.kind}/${a.at}/${encodeURIComponent(a.camera)}` : ''); };
 scen.serverTap = () => { tapped = { url: '/#/alert/a1f0a1f0a1', at: Date.now() }; };
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
 // Watches the page: every hash change, view and open player, reported every 300 ms for 12 s.
@@ -52,7 +54,7 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(h);
   }
   // The worker's note, as a tap leaves it, then the app starts.
-  if (p === '/setnote') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<script>caches.open('hc-open').then(c => c.put('/pending-open', new Response(JSON.stringify({ url: location.origin + '/#/alert/' + ${JSON.stringify(u.searchParams.get('id') || 'a1f0a1f0a1')}, at: Date.now() })))).then(() => location.replace('/?scenario=note'));</script>`); }
+  if (p === '/setnote') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<script>caches.open('hc-open').then(c => c.put('/pending-open', new Response(JSON.stringify({ url: location.origin + ${JSON.stringify(linkFor(u.searchParams.get('id') || 'a1f0a1f0a1', u.searchParams.get('fast')))}, at: Date.now() })))).then(() => location.replace('/?scenario=note'));</script>`); }
   if (p === '/sw.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(fs.readFileSync(path.join(ROOT, 'sw.js'))); }
   if (p.startsWith('/icon') || p === '/apple-touch-icon.png') { const f = path.join(ROOT, 'icons', path.basename(p)); if (fs.existsSync(f)) { res.writeHead(200); return res.end(fs.readFileSync(f)); } }
   if (p === '/api/events') return json(res, 200, { now: Date.now(), cameras: [], events: EVENTS, total: EVENTS.length, links: {}, starred: [] });

@@ -2286,9 +2286,10 @@ function openingShow() {
   clearTimeout(openingTimer); openingTimer = setTimeout(openingHide, 10e3);
 }
 function openingHide() { clearTimeout(openingTimer); const el = document.getElementById('opening'); if (el) el.remove(); }
+const alertKey = u => { const m = /#\/alert\/([a-f0-9]{6,20})/.exec(u || ''); return m ? m[1] : u; };
 function openFromAlert(u) {
   if (!/^https?:/.test(u)) u = location.origin + (u.startsWith('/') ? '' : '/') + u;
-  if (u === lastAlertUrl && Date.now() - alertOpenedAt < 120e3) return;   // the same tap can arrive by several routes
+  if (alertKey(u) === alertKey(lastAlertUrl) && Date.now() - alertOpenedAt < 120e3) return;   // the same tap can arrive by several routes
   lastAlertUrl = u; alertOpenedAt = Date.now(); S.liveBg = false;
   let h = ''; try { h = new URL(u, location.origin).hash; } catch {}
   if (!h) return goHome();
@@ -2479,10 +2480,20 @@ function goHome() {
   if (location.hash) go(null); else render();
 }
 function hashView() {
-  const h = location.hash, m = /^#\/alert\/([a-f0-9]{6,20})$/.exec(h);
+  // #/alert/<id>, and for camera alerts also /<kind>/<time>/<camera>: enough to open the camera at
+  // once, with no lookup on the home computer first (that wait showed the dashboard for seconds).
+  const h = location.hash, m = /^#\/alert\/([a-f0-9]{6,20})(?:\/(doorbell|person|vehicle|animal|motion)\/(\d{12,14})\/([^/]+))?$/.exec(h);
   if (h === '#/around' || h === '#/alerts' || m) history.replaceState(null, '', location.pathname); else return false;
   if (m) { lastAlertUrl = location.origin + '/' + h; alertOpenedAt = Date.now(); }   // the same alert from the worker's note is not opened twice
-  if (h === '#/around') openAround(); else if (h === '#/alerts') openAlerts(); else { openingShow(); const t0 = Date.now(); loadAlerts(m[1]).then(l => { tapDiag('lookup', { id: m[1], ms: Date.now() - t0 }); return showAlert(l[0]); }).finally(openingHide); }
+  if (h === '#/around') openAround(); else if (h === '#/alerts') openAlerts();
+  else if (m[2]) {
+    let camera = ''; try { camera = decodeURIComponent(m[4]); } catch {}
+    const names = { doorbell:'Doorbell', person:'Person', vehicle:'Vehicle', animal:'Animal', motion:'Motion' };
+    if (!camera) { openingShow(); loadAlerts(m[1]).then(l => showAlert(l[0])).finally(openingHide); return true; }
+    openingShow(); tapDiag('lookup', { id: m[1], ms: 0 });
+    showAlert({ id: m[1], kind: m[2], at: +m[3], camera, title: `${ALERT_ICON[m[2]]} ${names[m[2]]} at ${camera}` }).finally(openingHide);
+  }
+  else { openingShow(); const t0 = Date.now(); loadAlerts(m[1]).then(l => { tapDiag('lookup', { id: m[1], ms: Date.now() - t0 }); return showAlert(l[0]); }).finally(openingHide); }
   return true;
 }
 $('home').onclick = goHome; $('home').onkeydown = e => { if (e.key === 'Enter') goHome(); };
