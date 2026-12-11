@@ -2260,12 +2260,16 @@ let alertOpenedAt = 0, lastAlertUrl = '';
 // An alert that arrives while the app is on screen: iPhone ignores a tap on its own banner then,
 // so show one here that opens the event. Slides away after 20 s or on ×; a newer alert replaces it.
 let inAlertTimer = 0;
+// Never left over: iPhone freezes the 20 s timer while the app is away, and a stale bar at the top
+// was tapped while a newly tapped alert was opening.
+function inAlertHide() { clearTimeout(inAlertTimer); const el = document.getElementById('inalert'); if (el) el.classList.remove('show'); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) inAlertHide(); });
 function inAppAlert(p) {
   if (!p || !p.url) return;
   let el = document.getElementById('inalert');
   if (!el) { el = document.createElement('div'); el.id = 'inalert'; el.className = 'inalert'; el.setAttribute('role', 'alert'); document.body.appendChild(el); }
   el.innerHTML = `<div class="ia-txt"><div class="ia-t">${esc(p.title || 'Alert')}</div>${p.body ? `<div class="ia-b">${esc(p.body)}</div>` : ''}</div><button class="ia-go">View</button><button class="ia-x" aria-label="Dismiss">×</button>`;
-  const hide = () => { clearTimeout(inAlertTimer); el.classList.remove('show'); };
+  const hide = inAlertHide;
   el.onclick = ev => { hide(); if (ev.target.closest('.ia-x')) return; tapDiag('banner', { url: p.url }); openFromAlert(p.url); };
   requestAnimationFrame(() => el.classList.add('show'));
   clearTimeout(inAlertTimer); inAlertTimer = setTimeout(hide, 20e3);
@@ -2276,6 +2280,7 @@ function tapDiag(ev, x) { try { fetch('/api/tapdiag', { method:'POST', keepalive
 // home screen (the lookup and the camera page take a few seconds after the app comes forward).
 let openingTimer = 0;
 function openingShow() {
+  inAlertHide();
   let el = document.getElementById('opening');
   if (!el) { el = document.createElement('div'); el.id = 'opening'; el.className = 'opening'; el.innerHTML = '<div class="spin"></div><div>Opening alert…</div>'; el.onclick = openingHide; document.body.appendChild(el); }
   clearTimeout(openingTimer); openingTimer = setTimeout(openingHide, 10e3);
@@ -2477,7 +2482,7 @@ function hashView() {
   const h = location.hash, m = /^#\/alert\/([a-f0-9]{6,20})$/.exec(h);
   if (h === '#/around' || h === '#/alerts' || m) history.replaceState(null, '', location.pathname); else return false;
   if (m) { lastAlertUrl = location.origin + '/' + h; alertOpenedAt = Date.now(); }   // the same alert from the worker's note is not opened twice
-  if (h === '#/around') openAround(); else if (h === '#/alerts') openAlerts(); else { openingShow(); loadAlerts(m[1]).then(l => showAlert(l[0])).finally(openingHide); }
+  if (h === '#/around') openAround(); else if (h === '#/alerts') openAlerts(); else { openingShow(); const t0 = Date.now(); loadAlerts(m[1]).then(l => { tapDiag('lookup', { id: m[1], ms: Date.now() - t0 }); return showAlert(l[0]); }).finally(openingHide); }
   return true;
 }
 $('home').onclick = goHome; $('home').onkeydown = e => { if (e.key === 'Enter') goHome(); };

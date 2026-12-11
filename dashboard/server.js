@@ -179,7 +179,7 @@ const TAPPED = new Map();   // person -> the notification they just tapped ({ ur
 const TAP_LOG = path.join(HOME, 'homecam', 'tap-diag.log');
 // one line per step, newest 300 kept; only on this computer
 function tapLog(me, ev, j) {
-  const x = {}; for (const k of ['url', 'hash', 'how', 'standalone', 'visible', 'clients', 'view', 'route', 'v', 'got', 'id', 'ok', 'player', 'vready', 'verr', 'vt', 'live', 'hidden', 'try']) if (j && j[k] != null) x[k] = String(j[k]).slice(0, 80);
+  const x = {}; for (const k of ['url', 'hash', 'how', 'standalone', 'visible', 'clients', 'view', 'route', 'v', 'got', 'id', 'ok', 'player', 'vready', 'verr', 'vt', 'live', 'hidden', 'try', 'ms']) if (j && j[k] != null) x[k] = String(j[k]).slice(0, 80);
   try {
     let lines = []; try { lines = fs.readFileSync(TAP_LOG, 'utf8').split('\n').filter(Boolean).slice(-299); } catch {}
     lines.push(`${new Date().toISOString()} ${(me && me.name) || '?'} ${ev} ${JSON.stringify(x)}`);
@@ -311,7 +311,14 @@ function perf(days) {
 
 // Merge the live alert log with labelled camera clips: alerts get labels and a thumbnail,
 // and clips with no alert (snoozed camera, missed push, linked recording) still appear.
+// Matching every event to every recording takes a while with thousands of recordings, and phones
+// ask every 10 s while a tapped alert waits on it too: one answer is shared for 2 s.
+let mergedMemo = null;
 function merged() {
+  if (mergedMemo && Date.now() - mergedMemo.at < 2000) return mergedMemo.v;
+  const v = mergedNow(); mergedMemo = { at: Date.now(), v }; return v;
+}
+function mergedNow() {
   const { events, cameras } = parse();
   const clips = labeler ? Object.entries(labeler.clips()) : [];
   const used = new Set();
@@ -748,7 +755,7 @@ http.createServer(async (req, res) => {
   if (url.pathname === '/api/alerts/unseen') {
     const who = me.name || '', now = Date.now();
     const lastOpened = Math.max(0, ...ALERTS.filter(x => x.opened && x.opened[who]).map(x => x.at));
-    const a = who && ALERTS.find(x => !x.held && x.kind !== 'test' && (x.to || []).includes(who) && !(x.opened && x.opened[who])
+    const a = who && ALERTS.find(x => !x.held && x.camera && ['doorbell', 'person', 'vehicle', 'animal', 'motion'].includes(x.kind) && (x.to || []).includes(who) && !(x.opened && x.opened[who])
       && now - x.at < 12 * 3600e3 && x.at > lastOpened);
     return json(res, 200, { alert: a ? { id: a.id, at: a.at, title: a.title } : null });
   }
