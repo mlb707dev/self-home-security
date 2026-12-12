@@ -12,7 +12,12 @@
 - Dashboard lock (paired devices only) and a Devices section: online status, battery, model, last event, and a warning when a camera has gone quiet
 - Private offsite bucket (Cloudflare R2 or similar S3-compatible storage) with lifecycle rules (move to Infrequent Access at 30 days, delete at 365 days)
 
+- Weekly scorecard in System health: this week against last week for alert speed, recording start, missed motion, battery use, live view problems and uptime, with one short push each Monday
+
 ## In progress ⏳
+
+**Order of work:** 1 (run without login), then 5 (gap backstop), then 2 (detection) and 4 (package logic). The side-by-side period (9) should end with one clean week on the scorecard before the cloud plan renews. Every change is judged by whether the weekly scorecard numbers moved.
+
 
 1. **Run without login.** Move Scrypted, the recorder and the logger to LaunchDaemons so everything returns after a power loss.
 2. **Detection.** Motion zones for each camera. Person, package, vehicle and animal detection on event frames.

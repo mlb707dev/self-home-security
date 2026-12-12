@@ -220,6 +220,19 @@ async function problem(key, on, title, body, urgent, okTitle, okBody, info, okIn
     }
   } catch (e) { log('recap not sent: ' + e.message); }
 
+  // 6. weekly health summary (scorecard.js through the app), Mondays after 9 am, once
+  try {
+    const d = new Date(), key = d.toDateString();
+    if (h && d.getDay() === 1 && d.getHours() >= 9 && st.weeklyFor !== key && (!st.weeklyTry || Date.now() - st.weeklyTry > 60 * 60e3)) {
+      st.weeklyTry = Date.now();
+      const data = '{}', r = await new Promise(ok => {
+        const q = http.request({ host: '127.0.0.1', port: PORT, path: '/health/weekly', method: 'POST', timeout: 30000, headers: { 'content-type': 'application/json', 'content-length': 2 } }, res => { res.resume(); ok(res.statusCode); });
+        q.on('error', () => ok(0)); q.on('timeout', () => { q.destroy(); ok(0); }); q.end(data);
+      });
+      if (r === 200) { st.weeklyFor = key; log('weekly health summary sent'); } else log('weekly health summary not sent: ' + r);
+    }
+  } catch (e) { log('weekly summary error ' + e.message); }
+
   // 4. outside heartbeat: while the app answers
   if (conf.heartbeatUrl && /^https:\/\//.test(conf.heartbeatUrl) && h) {
     const r = await get(conf.heartbeatUrl);

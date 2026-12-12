@@ -1357,8 +1357,11 @@ const HOWTO = [
 // power, the app or camera hub not answering), with how long it lasted. Kept a year.
 async function openHealth() {
   stopLiveStream(); S.liveOn = null; S.edit = false; S.view = 'health'; S.health = null; window.scrollTo(0, 0); render();
+  S.score = null;
+  const sc = fetch('/api/scorecard', { cache:'no-store' }).then(r => r.json()).then(j => { S.score = j && j.cur ? j : { error:true }; }).catch(() => { S.score = { error:true }; });
   try { S.health = await (await fetch('/api/outages', { cache:'no-store' })).json(); } catch { S.health = { error:true }; }
   if (S.view === 'health') render();
+  await sc; if (S.view === 'health') render();
 }
 function renderHealth() {
   const H = S.health, now = (H && H.now) || Date.now(), days = S.healthDays || 30;
@@ -1373,12 +1376,38 @@ function renderHealth() {
     ${!H ? '<div class="empty">Loading…</div>' : H.error ? '<div class="empty">Could not load.</div>' : `
     <div class="msec" style="margin:4px 0 6px">Right now</div>
     ${open.length ? open.map(o => `<div class="setrow" style="border-color:#7a3b3b"><span>${esc(o.title)}<small>Since ${dayLabel(o.start)} ${fmtTime(o.start)}${o.detail ? ' · ' + esc(o.detail) : ''}</small></span><b style="white-space:nowrap;color:#ffb4b4">${lasted(now - o.start)}</b></div>`).join('') : '<div class="setrow"><span>✅ Everything is working</span></div>'}
+    ${weeklyCard()}
     <div class="msec" style="margin:14px 0 6px">Past ${days === 365 ? 'year' : days + ' days'}</div>
     <div class="note" style="margin:0 0 8px">${past.length ? `${past.length} problem${past.length > 1 ? 's' : ''}, ${lasted(down)} in all. ${Object.entries(kinds).sort((a, b) => b[1].ms - a[1].ms).map(([k, v]) => `${esc(k)}: ${v.n}× (${lasted(v.ms)})`).join(' · ')}` : 'No problems in this time.'}</div>
     ${rows}
     <div class="note">Times are from when the home computer noticed a problem (it checks every minute) to when it cleared. Alerts about each one stay in Alert history for 30 days; this list keeps a year.</div>`}`;
   $('back').onclick = () => { S.view = null; window.scrollTo(0, 0); render(); };
   document.querySelectorAll('[data-hd]').forEach(b => b.onclick = () => { S.healthDays = +b.dataset.hd; render(); });
+}
+// Weekly scorecard: the past 7 days against the 7 before (/api/scorecard). Green better, red worse.
+function weeklyCard() {
+  const W = S.score; if (!W) return '<div class="msec" style="margin:14px 0 6px">This week vs last week</div><div class="note">Loading…</div>';
+  if (W.error) return '';
+  const c = W.cur, p = W.prev, P = {}; p.cameras.forEach(x => P[x.name] = x);
+  const sec = v => v == null ? '–' : v < 10 ? v.toFixed(1) + ' s' : Math.round(v) + ' s';
+  const dur = ms => { const m = Math.round(ms / 60e3); return !m ? '0' : m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' m' : '') : (Math.round(m / 144) / 10) + ' d'; };
+  // lower is better for everything here except recorded % and uptime
+  const cell = (n, o, f, up) => { const col = n == null || o == null || n === o ? '' : (up ? n > o : n < o) ? '#7ee2a8' : '#ffb4b4';
+    return `<td><b${col ? ` style="color:${col}"` : ''}>${n == null ? '–' : f(n)}</b> <small>${o == null ? '' : f(o)}</small></td>`; };
+  const row = (label, k, f, up) => `<tr><td>${label}</td>${cell(c[k], p[k], f, up)}</tr>`;
+  const n = v => String(v), pc = v => v + '%';
+  const flags = W.flags || [];
+  return `<div class="msec" style="margin:14px 0 6px">This week vs last week</div>
+    ${flags.length ? flags.map(f => `<div class="setrow" style="border-color:${f.need ? '#7a3b3b' : '#6b5a2e'}"><span>${f.need ? '⚠️' : '↘︎'} ${esc(f.text)}</span></div>`).join('') : '<div class="setrow"><span>✅ Nothing got worse this week</span></div>'}
+    ${W.base ? '' : '<div class="note" style="margin:6px 0 0">No numbers from last week yet, so nothing is compared until next week. Only things that need you are listed.</div>'}
+    <div style="overflow-x:auto;margin-top:8px"><table class="perf"><thead><tr><th>All cameras</th><th>This week <small>last</small></th></tr></thead><tbody>
+      ${row('Alert speed', 'alert', sec)}${row('Recording starts', 'delay', sec)}${row('Motion recorded', 'pct', pc, true)}${row('Missed', 'missed', n)}
+      ${row('Live view dropped/failed', 'drops', n)}${row('Live view slow (over 8 s)', 'slow', n)}${row('Problems noticed', 'outages', n)}${row('App down', 'sysMs', dur)}${row('Internet down', 'netMs', dur)}${row('Uptime', 'uptime', v => v + '%', true)}
+    </tbody></table></div>
+    ${c.cameras.length ? `<div style="overflow-x:auto;margin-top:8px"><table class="perf"><thead><tr><th>Camera</th><th>Missed</th><th>Rec. start</th><th>Battery/day</th><th>Live issues</th><th>Down</th></tr></thead><tbody>
+      ${c.cameras.map(x => { const o = P[x.name] || {}; return `<tr><td>${esc(x.name)}</td>${cell(x.ring ? x.missed : null, o.ring ? o.missed : null, n)}${cell(x.delay, o.delay, sec)}${cell(x.drain, o.drain, v => Math.round(v) + '%')}${cell(x.drops + x.nostart + x.slow, o.lives != null ? (o.drops || 0) + (o.nostart || 0) + (o.slow || 0) : null, n)}${cell(x.downMs, o.downMs, dur)}</tr>`; }).join('')}
+    </tbody></table></div>` : ''}
+    <div class="note"><b>Alert speed</b>: typical seconds from the start of motion to the phone alert. <b>Recording starts</b>: typical seconds after the camera maker's own clip began that recording started here. <b>Missed</b>: motion the maker recorded with no recording here. <b>Battery/day</b>: points used per day (charging not subtracted). <b>Live issues</b>: live views that dropped, never showed a picture, or took over 8 s. Big number this week, small one last week; a summary is sent every Monday morning.${c.alertsPartial || p.alertsPartial ? ' Alert speed covers only part of last week (the alert list keeps about 600).' : ''}</div>`;
 }
 function renderHowto() {
   $('app').innerHTML = `<a class="back" id="back">‹ Done</a><h2 class="sec"><span>Camera how-to</span></h2>
@@ -2418,6 +2447,8 @@ function guardAlert(a) {
 }
 async function showAlert(a, again) {
   if (!a) return openAlerts();
+  // the weekly health summary opens System health
+  if (a.kind === 'system' && a.link === 'health' && isAdmin()) { fetch('/api/alerts/opened', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ id: a.id }) }).catch(() => {}); return openHealth(); }
   if (!again) guardAlert(a);
   fetch('/api/alerts/opened', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ id: a.id }) }).catch(() => {});   // opened: never opened again by itself
   closeMenu(true); document.querySelectorAll('.sheetbg').forEach(x => x.remove());

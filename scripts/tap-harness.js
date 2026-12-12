@@ -19,6 +19,7 @@ const EVENTS = [
 const ALERTS = [
   { id: 'a1f0a1f0a1', at: now - 14.5 * min, kind: 'person', title: '👤 Person at Porch', body: 'Now · tap to watch live', camera: 'Porch', clip: '1796000000000001', url: '/#/cam/Porch', sent: 2, to: ['Tester'] },   // own-copy clip id the list doesn't show (the maker's copy is listed)
   { id: 'b2b0b2b0b2', at: now - 9 * min, kind: 'person', title: '👤 Person at Garden', body: 'Now', camera: 'Garden', clip: '7000000000000000003', url: '/#/cam/Garden', sent: 1, to: ['Tester'] },
+  { id: 'd4d0d4d0d4', at: now - 60 * min, kind: 'system', title: '🩺 Weekly health: 1 thing got worse', body: 'Garden battery using 6% a day, was 3%.', camera: null, link: 'health', url: '/', sent: 1, to: ['Tester'] },   // the weekly summary: opens System health
   { id: 'c3c0c3c0c3', at: now - 0.4 * min, kind: 'motion', title: '🏃 Motion at Drive', body: 'Tap to see', camera: 'Drive', clip: null, url: '/#/cam/Drive', sent: 1, to: ['Tester'] },
 ];
 const DEVICES = [
@@ -27,6 +28,16 @@ const DEVICES = [
   { id: '3', name: 'Drive', online: true, battery: null, model: 'Test cam' },
 ];
 let tapped = null, results = [], opened = {};
+function FAKE_WEEKS() {
+  const clips = {}, alerts = [], H = 36e5, D = 864e5; let i = 0;
+  for (let d = 0; d < 14; d++) for (const cam of ['Porch', 'Garden']) for (let k = 0; k < 6; k++) {
+    const t = now - d * D - k * 3 * H, late = d < 7 ? 1.5 : 1; clips['m' + i] = { camera: cam, start: t, dur: 40e3 };
+    if (!(cam === 'Garden' && d < 7 && k === 0)) clips['o' + i] = { camera: cam, start: t + late * 1e3 * (cam === 'Garden' ? 2 : 1), dur: 40e3, own: true };
+    alerts.push({ id: 'x' + i, at: t + (d < 7 ? 2600 : 2200), camera: cam, kind: 'person' }); i++;
+  }
+  const battery = { Garden: Array.from({ length: 14 * 24 }, (_, h) => [now - (14 * 24 - h) * H, 100 - Math.floor(h / 24) * (h >= 7 * 24 ? 6 : 3)]) };
+  return { clips, alerts, battery, live: [{ at: now - H, camera: 'Porch', ms: 9500 }], streams: [], outages: [], open: [], now };
+}
 const scen = {};   // scenario -> server side setup
 // The link a notification carries: plain, or (fast=1) with kind, time and camera as the home computer now sends.
 const linkFor = (id, fast) => { const a = ALERTS.find(x => x.id === id); return '/#/alert/' + id + (fast && a && a.camera ? `/${a.kind}/${a.at}/${encodeURIComponent(a.camera)}` : ''); };
@@ -69,6 +80,9 @@ http.createServer((req, res) => {
   if (p === '/results') return json(res, 200, results);
   if (p === '/reset') { results = []; opened = {}; tapped = null; return json(res, 200, { ok: true }); }
   if (p === '/api/around') return json(res, 200, { items: [], feeds: [], located: true, links: [] });
+  // System health with the real weekly scorecard over made-up numbers (two weeks of Porch/Garden)
+  if (p === '/api/outages') return json(res, 200, { now: Date.now(), outages: [{ title: '🌐 Internet is down at home', start: now - 30 * 36e5, end: now - 29.5 * 36e5, key: 'net' }] });
+  if (p === '/api/scorecard') return json(res, 200, require(path.join(ROOT, 'scorecard.js')).build(FAKE_WEEKS()));
   if (p.startsWith('/api/')) return json(res, 200, {});
   res.writeHead(404); res.end();
 }).listen(PORT, () => console.log('tap harness on http://localhost:' + PORT));

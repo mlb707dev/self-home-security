@@ -314,6 +314,23 @@ function perf(days) {
   return out;
 }
 
+// Weekly scorecard (scorecard.js): this week against last week, on the System health screen
+// (/api/scorecard, admins) and in one weekly push (watchdog -> /health/weekly). Live views that
+// dropped or never showed a picture are noted by livestream.js in stream-issues.json (newest 2000).
+const scorecard = require('./scorecard.js');
+const STREAM_ISSUES = path.join(HOME, 'homecam', 'stream-issues.json'), SCORE_HIST = path.join(HOME, 'homecam', 'scorecard-history.json');
+if (livestream) livestream.setIssueHandler((kind, camera) => {
+  const L = readJ(STREAM_ISSUES, []); L.push({ at: Date.now(), kind, camera: String(camera || '').slice(0, 60) });
+  try { fs.writeFileSync(STREAM_ISSUES, JSON.stringify(L.slice(-2000)), { mode: 0o600 }); } catch {}
+  console.log(new Date().toISOString(), 'live view', kind, camera);
+});
+function weekCard() {
+  const outs = readJ(path.join(HOME, 'homecam', 'outages.json'), []);
+  return scorecard.build({ clips: labeler ? labeler.clips() : {}, alerts: ALERTS, live: readJ(PERF_LIVE, []), battery: readJ(BATTERY_FILE, {}),
+    outages: outs, open: outs.filter(o => !o.end), streams: readJ(STREAM_ISSUES, []), now: Date.now(),
+    recordOff: n => { try { return camsettings.get(n).record === false; } catch { return false; } } });
+}
+
 // Merge the live alert log with labelled camera clips: alerts get labels and a thumbnail,
 // and clips with no alert (snoozed camera, missed push, linked recording) still appear.
 // Matching every event to every recording takes a while with thousands of recordings, and phones
@@ -526,6 +543,21 @@ http.createServer(async (req, res) => {
         json(res, 200, { sent: r.sent });
       } catch (e) { json(res, 500, { error: String(e.message || e).slice(0, 120) }); }
     });
+  }
+  // The weekly health push (the watchdog, once a week): one summary of the scorecard, only what got
+  // worse or needs the owner; a tap opens System health. Each week's numbers are kept a year.
+  if (url.pathname === '/health/weekly' && req.method === 'POST') {
+    if (!localOnly()) { res.writeHead(404); return res.end(); }
+    try {
+      const card = weekCard(), m = scorecard.summary(card);
+      const h = readJ(SCORE_HIST, []); h.push({ at: card.now, cur: card.cur, flags: card.flags });
+      fs.writeFileSync(SCORE_HIST, JSON.stringify(h.filter(x => card.now - x.at < 366 * 864e5)), { mode: 0o600 });
+      const n = newAlert('system', { title: m.title, body: m.body, tag: 'system-weekly', urgency: 'normal' }, null, { link: 'health' });
+      logAlert(n.a);
+      const r = await push.send('system', n.msg, pushContact());
+      settleAlert(n.a, r.sent, r.to);
+      return json(res, 200, { sent: r.sent, title: m.title, body: m.body });
+    } catch (e) { return json(res, 500, { error: String(e.message || e).slice(0, 120) }); }
   }
   if (url.pathname === '/health/detail') {
     if (!localOnly()) { res.writeHead(404); return res.end(); }
@@ -742,6 +774,10 @@ http.createServer(async (req, res) => {
   // Speed and coverage: phones report how long live view took to start; admins see the scorecard.
   if (url.pathname === '/api/perf/live' && req.method === 'POST') {
     return body(req, 1000, j => { try { perfLive(j); } catch {} json(res, 200, { ok: true }); });
+  }
+  if (url.pathname === '/api/scorecard') {
+    if (!admin) return json(res, 403, { error: 'admins only' });
+    try { return json(res, 200, weekCard()); } catch (e) { return json(res, 500, { error: String(e.message || e).slice(0, 120) }); }
   }
   if (url.pathname === '/api/perf') {
     if (!admin) return json(res, 403, { error: 'admins only' });

@@ -142,6 +142,9 @@ async function open(connect, id) {
     // The camera announced a sound track but sent none: picture only for this camera for a while,
     // so the reconnect (and the next open) goes straight through.
     if (!s.init && /stream 0:[1-9].*(after EOF|codec parameters)|codec parameters for stream 0:[1-9]/i.test(s.err)) noSound.set(id, Date.now() + 30 * 60e3);
+    // Ended by itself (not by this app) while someone was watching: a dropped stream, or one that
+    // never showed a picture. Counted on the weekly scorecard.
+    if (pool.get(id) === s && s.viewers.size && onIssue) try { onIssue(s.init ? 'drop' : 'nostart', s.name); } catch {}
     if (pool.get(id) === s) pool.delete(id); for (const v of s.viewers) v.end(); s.viewers.clear(); endTape(s);
   });
   return s;
@@ -219,6 +222,7 @@ function endTape(s) {
   });
 }
 const setTapeHandler = f => { onTape = f; };
+let onIssue = null; const setIssueHandler = f => { onIssue = f; };
 
 // A still picture from a running stream: decoded from the last keyframe, so it is whole and current.
 function frame(id) {
@@ -238,4 +242,4 @@ const lastRun = new Map();
 setInterval(() => { for (const id of [...pool.keys(), ...sessions.keys()]) lastRun.set(id, Date.now()); }, 1000);
 const streaming = id => pool.has(id) || sessions.has(id) || Date.now() - (lastRun.get(id) || 0) < 10e3;
 
-module.exports = { file, pipe, warm, stop, streaming, frame, setTapeHandler, active: () => [...sessions.keys()], warmed: () => [...pool.keys()] };
+module.exports = { file, pipe, warm, stop, streaming, frame, setTapeHandler, setIssueHandler, active: () => [...sessions.keys()], warmed: () => [...pool.keys()] };

@@ -105,6 +105,23 @@ was noticed to when it cleared. The "Back to normal" alert says how long it last
 Settings → **🩺 System health** shows anything wrong right now, then the past 7 days, 30 days or
 year: each problem with its times and length, and a total per kind.
 
+### Weekly scorecard
+
+The same screen compares the past 7 days with the 7 before, for all cameras and per camera:
+
+- **Alert speed**: typical seconds from the start of motion (the camera maker's own clip) to the phone alert.
+- **Recording starts**: typical seconds after the maker's clip began that recording started here.
+- **Missed**: motion the maker recorded that has no recording here.
+- **Battery/day**: points used per day from the hourly battery log (charging is not subtracted).
+- **Live issues**: live views that dropped, never showed a picture, or took over 8 seconds.
+- **Outages and uptime**: problems noticed, time the app or home computer was down, internet down.
+
+Above the tables, only what got worse (↘︎) or needs you (⚠️) is listed, such as a camera recording
+under 90% of the motion, a battery at 25% or less, or a problem still open. In the first week there
+is nothing to compare, so only the things that need you are listed. Every Monday after 9 am one
+short push sums it up ("all steady", "2 things got worse" or "needs you"); tapping it opens System
+health. Each week's numbers are kept a year.
+
 ### What fixes itself
 
 The watchdog runs every minute on its own (separate from the app) and repairs what it can:

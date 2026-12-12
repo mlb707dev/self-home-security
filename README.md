@@ -34,7 +34,7 @@ Many camera plans charge a yearly fee, often more per camera or per home than pe
 - ☁️ **Encrypted offsite backup** of every clip, sent first, to Cloudflare R2 or any similar S3-compatible storage (Backblaze B2, Amazon S3, Wasabi), for a few dollars a year
 - 🔒 **No port forwarding, no cloud AI, no subscription**
 
-> **Status:** beta, in daily use ✅ · recording, detection, alerts, dashboard and backup all running. Next steps are on the [roadmap](docs/roadmap.md).
+> **Status:** beta, in daily use ✅ · recording, detection, alerts, dashboard and backup all running. Next up, in order: run without login, a gap backstop from the camera maker's event history, then detection and package logic ([roadmap](docs/roadmap.md)). A weekly scorecard in System health measures each change.
 
 ## What you need
 
